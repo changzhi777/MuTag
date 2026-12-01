@@ -90,7 +90,7 @@ export default function Assets() {
       render: (v: number | null, record) => locPathOf(v) || record.location || "-"
     },
     { title: "品牌", dataIndex: "brand", width: 110, render: (v) => v || "-" },
-    { title: "数量", dataIndex: "qty", width: 70, render: (v: number) => (v > 1 ? `×${v}` : "-") },
+    { title: "数量", dataIndex: "qty", width: 70, render: (v: number) => String(v ?? 1) },
     {
       title: "所属设备", dataIndex: "parent_tag_id", width: 150, ellipsis: true,
       render: (v: string | null) => {
