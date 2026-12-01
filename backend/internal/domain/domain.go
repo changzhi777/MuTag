@@ -64,6 +64,9 @@ type Asset struct {
 	Lat          *float64 `json:"lat"`                      // 最近定位纬度（动态定位预留）
 	Lng          *float64 `json:"lng"`                      // 最近定位经度
 	LocatedAt    *string  `json:"located_at"`               // 最近定位时间
+
+	// 0008 增强：业务序号（1 起连续唯一，可修改，台账首列/排序/区间筛选）
+	Seq int64 `json:"seq"`
 }
 
 // Location 两级位置树节点：parent_id 为空 = 一级（区域），非空 = 二级（点位）。

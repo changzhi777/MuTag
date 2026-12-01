@@ -30,7 +30,8 @@ type assetReq struct {
 	WarrantyEnd *string  `json:"warranty_end"`
 	Remark      *string  `json:"remark"`
 
-	// 0006 增强
+	// 0008 增强
+	Seq           *int64   `json:"seq"`
 	ParentTagID   *string  `json:"parent_tag_id"`
 	LocationID    *int64   `json:"location_id"`
 	Qty           *int     `json:"qty"`
@@ -59,6 +60,9 @@ func (r *assetReq) toAsset() (*domain.Asset, error) {
 		KeeperPhone: r.KeeperPhone,
 		Lat:         r.Lat,
 		Lng:         r.Lng,
+	}
+	if r.Seq != nil && *r.Seq > 0 {
+		a.Seq = *r.Seq // 0/未填 → repo 层默认 MAX(seq)+1
 	}
 	if r.Qty != nil && *r.Qty > 0 {
 		a.Qty = *r.Qty
@@ -93,7 +97,7 @@ func parseDay(s *string) (*time.Time, error) {
 	return &t, nil
 }
 
-// listAssets GET /api/admin/assets?keyword&status&page&size
+// listAssets GET /api/admin/assets?keyword&status&page&size&seq&seq_from&seq_to&sort_seq
 func (d Deps) listAssets(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	size, _ := strconv.Atoi(c.DefaultQuery("size", "20"))
@@ -106,6 +110,10 @@ func (d Deps) listAssets(c *gin.Context) {
 	items, total, err := d.Store.Assets().List(c.Request.Context(), repo.AssetFilter{
 		Keyword: strings.TrimSpace(c.Query("keyword")),
 		Status:  c.Query("status"),
+		Seq:     seqQuery(c.Query("seq")),
+		SeqFrom: seqQuery(c.Query("seq_from")),
+		SeqTo:   seqQuery(c.Query("seq_to")),
+		SortSeq: c.Query("sort_seq"),
 		Page:    page, Size: size,
 	})
 	if err != nil {
@@ -147,6 +155,10 @@ func (d Deps) createAsset(c *gin.Context) {
 	}
 	assetID, err := d.Store.Assets().Create(ctx, asset)
 	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			c.JSON(400, gin.H{"error": "序号已存在，请换一个（1 起连续唯一）"})
+			return
+		}
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
@@ -181,6 +193,13 @@ func (d Deps) updateAsset(c *gin.Context) {
 	}
 	updated.TagID = tagID
 	updated.AssetID = old.AssetID
+	// 全字段更新：未填/非法的数值字段保留旧值（防 PUT 吞数据）
+	if updated.Seq <= 0 {
+		updated.Seq = old.Seq
+	}
+	if updated.Qty <= 0 {
+		updated.Qty = old.Qty
+	}
 
 	// 字段级 diff 快照（无旁路纪律）——含 0006 新字段（漏 diff = 变更不写履历，违反纪律 2）
 	changed := map[string]any{}
@@ -192,6 +211,7 @@ func (d Deps) updateAsset(c *gin.Context) {
 		"qty": strconv.Itoa(old.Qty), "brand": deref(old.Brand),
 		"keeper_phone": deref(old.KeeperPhone), "warranty_until": dayStr(old.WarrantyUntil),
 		"buy_date": dayStr(old.BuyDate), "price": priceS(old.Price),
+		"seq": strconv.FormatInt(old.Seq, 10),
 	}
 	newMap := map[string]any{
 		"name": updated.Name, "keeper": deref(updated.Keeper), "location": deref(updated.Location),
@@ -201,6 +221,7 @@ func (d Deps) updateAsset(c *gin.Context) {
 		"qty": strconv.Itoa(updated.Qty), "brand": deref(updated.Brand),
 		"keeper_phone": deref(updated.KeeperPhone), "warranty_until": dayStr(updated.WarrantyUntil),
 		"buy_date": dayStr(updated.BuyDate), "price": priceS(updated.Price),
+		"seq": strconv.FormatInt(updated.Seq, 10),
 	}
 	for k, ov := range oldMap {
 		if nv := newMap[k]; nv != ov {
@@ -209,6 +230,10 @@ func (d Deps) updateAsset(c *gin.Context) {
 	}
 
 	if err := d.Store.Assets().Update(ctx, updated); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			c.JSON(400, gin.H{"error": "序号已存在，请换一个（1 起连续唯一）"})
+			return
+		}
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
@@ -436,6 +461,15 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// seqQuery 查询参数字符串 → int64（空/非法 → 0 = 不限）。
+func seqQuery(s string) int64 {
+	v, _ := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	if v < 0 {
+		return 0
+	}
+	return v
 }
 
 // idS *int64 → 字符串（nil → ""，diff 比较用）。

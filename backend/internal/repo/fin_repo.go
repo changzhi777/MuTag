@@ -57,7 +57,7 @@ var importableFields = map[string]bool{
 	"buy_date": true, "price": true, "dept_id": true, "keeper": true,
 	"location": true, "status": true, "unit": true, "warranty_end": true, "remark": true,
 	"brand": true, "keeper_phone": true, "warranty_until": true,
-	"qty": true, "location_id": true, "parent_tag_id": true,
+	"qty": true, "location_id": true, "parent_tag_id": true, "seq": true,
 }
 
 // ---------------------------------------------------------------------------
@@ -599,7 +599,7 @@ func updateAssetFields(ctx context.Context, tx *sql.Tx, assetID int64, fields ma
 				return err
 			}
 			sets, args = append(sets, f+"=?"), append(args, dateArg(t))
-		case "qty", "location_id":
+		case "qty", "location_id", "seq":
 			n, err := strconv.ParseInt(strings.TrimSpace(fields[f]), 10, 64)
 			if err != nil {
 				return fmt.Errorf("%s 应为整数: %w", f, err)

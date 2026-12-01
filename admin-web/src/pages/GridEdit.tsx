@@ -27,6 +27,7 @@ interface GridRow extends Record<string, string> {
   keeper_phone: string;
   warranty_until: string;
   qty: string;
+  seq: string;
 }
 
 const toGridRow = (a: Asset): GridRow => ({
@@ -47,7 +48,8 @@ const toGridRow = (a: Asset): GridRow => ({
   brand: a.brand || "",
   keeper_phone: a.keeper_phone || "",
   warranty_until: a.warranty_until || "",
-  qty: String(a.qty ?? 1)
+  qty: String(a.qty ?? 1),
+  seq: String(a.seq ?? "")
 });
 
 // 可编辑列（tag_id 只读——纪律 1）
@@ -67,7 +69,8 @@ const EDITOR_COLS: { key: string; name: string; width?: number }[] = [
   { key: "brand", name: "品牌", width: 110 },
   { key: "keeper_phone", name: "保管人电话", width: 130 },
   { key: "warranty_until", name: "维保到期", width: 110 },
-  { key: "qty", name: "数量", width: 70 }
+  { key: "qty", name: "数量", width: 70 },
+  { key: "seq", name: "序号", width: 70 }
 ];
 
 const SYSTEM_STATUS = new Set(Object.keys(STATUS_TEXT));

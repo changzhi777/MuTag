@@ -21,6 +21,7 @@
   <section class="card">
     <h2 class="sec-title">基本信息</h2>
     <dl class="kv-list">
+      {{if gt .Asset.Seq 0}}<div class="kv"><dt>序号</dt><dd>{{.Asset.Seq}}</dd></div>{{end}}
       {{if nz .Asset.Category}}<div class="kv"><dt>分类</dt><dd>{{.Asset.Category}}</dd></div>{{end}}
       {{if nz .Asset.Brand}}<div class="kv"><dt>品牌</dt><dd>{{.Asset.Brand}}</dd></div>{{end}}
       {{if nz .Asset.Model}}<div class="kv"><dt>型号</dt><dd>{{.Asset.Model}}</dd></div>{{end}}

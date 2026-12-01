@@ -20,6 +20,10 @@ export default function Assets() {
   const [size, setSize] = useState(20);
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [seqFilter, setSeqFilter] = useState("");
+  const [seqFrom, setSeqFrom] = useState("");
+  const [seqTo, setSeqTo] = useState("");
+  const [sortSeq, setSortSeq] = useState<"" | "seq_asc" | "seq_desc">("");
   const [loading, setLoading] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
@@ -41,7 +45,8 @@ export default function Assets() {
     try {
       const qs = new URLSearchParams({
         page: String(page), size: String(size),
-        keyword, status: statusFilter
+        keyword, status: statusFilter,
+        seq: seqFilter, seq_from: seqFrom, seq_to: seqTo, sort_seq: sortSeq
       });
       const res = await api<{ total: number; items: Asset[] }>(`/assets?${qs}`);
       setItems(res.items);
@@ -51,7 +56,7 @@ export default function Assets() {
     } finally {
       setLoading(false);
     }
-  }, [page, size, keyword, statusFilter]);
+  }, [page, size, keyword, statusFilter, seqFilter, seqFrom, seqTo, sortSeq]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -82,6 +87,7 @@ export default function Assets() {
   };
 
   const columns: ColumnsType<Asset> = [
+    { title: "序号", dataIndex: "seq", width: 70 },
     { title: "码号", dataIndex: "tag_id", width: 150, render: (v: string) => <code>{v}</code> },
     { title: "名称", dataIndex: "name", ellipsis: true },
     { title: "保管人", dataIndex: "keeper", width: 100, render: (v) => v || "-" },
@@ -127,6 +133,37 @@ export default function Assets() {
           allowClear
           options={STATUS_OPTIONS}
           onChange={(v) => { setPage(1); setStatusFilter(v || ""); }}
+          style={{ width: 120 }}
+        />
+        <InputNumber
+          placeholder="序号"
+          min={1}
+          precision={0}
+          onChange={(v) => { setPage(1); setSeqFilter(v ? String(v) : ""); }}
+          style={{ width: 100 }}
+        />
+        <InputNumber
+          placeholder="序号从"
+          min={1}
+          precision={0}
+          onChange={(v) => { setPage(1); setSeqFrom(v ? String(v) : ""); }}
+          style={{ width: 100 }}
+        />
+        <InputNumber
+          placeholder="序号至"
+          min={1}
+          precision={0}
+          onChange={(v) => { setPage(1); setSeqTo(v ? String(v) : ""); }}
+          style={{ width: 100 }}
+        />
+        <Select
+          placeholder="按序号排序"
+          allowClear
+          options={[
+            { value: "seq_asc", label: "序号升序" },
+            { value: "seq_desc", label: "序号降序" }
+          ]}
+          onChange={(v) => { setPage(1); setSortSeq((v as "") || ""); }}
           style={{ width: 120 }}
         />
         <Button icon={<ScanOutlined style={{ fontSize: 15 }} />} onClick={() => setScanOpen(true)}>扫码识别</Button>
@@ -262,6 +299,7 @@ function AssetForm(props: {
       layout="vertical"
       onFinish={onFinish}
       initialValues={init ? {
+        seq: init.seq ?? undefined,
         name: init.name, category: init.category || undefined,
         model: init.model || undefined, sn: init.sn || undefined,
         buy_date: fmtDate(init.buy_date) || undefined,
@@ -278,9 +316,14 @@ function AssetForm(props: {
         locPath: initLocPath
       } : { status: "in_use", qty: 1 }}
     >
-      <Form.Item name="name" label="名称" rules={[{ required: true, message: "名称必填" }]}>
-        <Input />
-      </Form.Item>
+      <Space size="middle" style={{ display: "flex" }}>
+        <Form.Item name="seq" label="序号（留空=自动）" style={{ width: 150 }}>
+          <InputNumber min={1} precision={0} placeholder="自动分配" />
+        </Form.Item>
+        <Form.Item name="name" label="名称" rules={[{ required: true, message: "名称必填" }]} style={{ width: 280 }}>
+          <Input />
+        </Form.Item>
+      </Space>
       <Space size="middle" style={{ display: "flex" }}>
         <Form.Item name="keeper" label="保管人" style={{ width: 140 }}>
           <Input />

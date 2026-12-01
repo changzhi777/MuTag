@@ -20,6 +20,7 @@ export interface Asset {
   remark: string | null;
   created_at: string;
   updated_at: string;
+  seq: number;
   // 0006 增强：部件层级 / 二级位置 / 定位预留 / 扩展属性
   parent_tag_id: string | null;
   location_id: number | null;
@@ -64,6 +65,7 @@ export interface AssetDraft {
   unit?: string | null;
   warranty_end?: string | null;
   remark?: string | null;
+  seq?: number;
   // 0006 增强
   parent_tag_id?: string | null;
   location_id?: number | null;

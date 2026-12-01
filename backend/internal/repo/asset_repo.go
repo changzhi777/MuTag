@@ -14,7 +14,7 @@ type AssetRepo struct {
 
 const assetCols = `asset_id, tag_id, name, category, model, sn, buy_date, price,
 	dept_id, keeper, location, status, unit, warranty_end, remark, created_at, updated_at,
-	parent_tag_id, location_id, qty, brand, keeper_phone, warranty_until, lat, lng, located_at`
+	parent_tag_id, location_id, qty, brand, keeper_phone, warranty_until, lat, lng, located_at, seq`
 
 // GetByTagID 按绑定码取资产。
 func (r *AssetRepo) GetByTagID(ctx context.Context, tagID string) (*domain.Asset, error) {
@@ -30,18 +30,23 @@ func (r *AssetRepo) GetByTagID(ctx context.Context, tagID string) (*domain.Asset
 func (r *AssetRepo) Create(ctx context.Context, a *domain.Asset) (int64, error) {
 	now := nowText()
 	// RETURNING 双方言通用（SQLite 3.35+ / PG）——PG 无 LastInsertId
+	if a.Seq <= 0 {
+		// 业务序号默认 MAX(seq)+1（0008：1 起连续唯一）
+		_ = r.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM assets`).Scan(&a.Seq)
+		a.Seq++
+	}
 	var id int64
 	err := r.db.QueryRowContext(ctx,
 		`INSERT INTO assets (tag_id, name, category, model, sn, buy_date, price,
 			dept_id, keeper, location, status, unit, warranty_end, remark, created_at, updated_at,
-			parent_tag_id, location_id, qty, brand, keeper_phone, warranty_until, lat, lng, located_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			parent_tag_id, location_id, qty, brand, keeper_phone, warranty_until, lat, lng, located_at, seq)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 RETURNING asset_id`,
 		a.TagID, a.Name, a.Category, a.Model, a.Sn, dateToText(a.BuyDate), a.Price,
 		a.DeptID, a.Keeper, a.Location, a.Status, a.Unit, dateToText(a.WarrantyEnd), a.Remark,
 		now, now,
 		a.ParentTagID, a.LocationID, a.Qty, a.Brand, a.KeeperPhone,
-		dateToText(a.WarrantyUntil), a.Lat, a.Lng, a.LocatedAt).Scan(&id)
+		dateToText(a.WarrantyUntil), a.Lat, a.Lng, a.LocatedAt, a.Seq).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -55,6 +60,10 @@ type AssetFilter struct {
 	Dept    string
 	BuyFrom string // 入账日期下界 YYYY-MM-DD（TEXT 字典序即时间序）
 	BuyTo   string
+	Seq     int64  // 业务序号精确查找（0008）
+	SeqFrom int64  // 序号区间下界（0=不限）
+	SeqTo   int64  // 序号区间上界（0=不限）
+	SortSeq string // "" 默认 asset_id DESC；"seq_asc"=序号升序；"seq_desc"=序号降序
 	Page    int
 	Size    int // <=0 时不分页（导出全量）
 }
@@ -84,12 +93,31 @@ func (r *AssetRepo) List(ctx context.Context, f AssetFilter) ([]domain.Asset, in
 		where += " AND buy_date <= ?"
 		args = append(args, f.BuyTo)
 	}
+	if f.Seq > 0 {
+		where += " AND seq = ?"
+		args = append(args, f.Seq)
+	}
+	if f.SeqFrom > 0 {
+		where += " AND seq >= ?"
+		args = append(args, f.SeqFrom)
+	}
+	if f.SeqTo > 0 {
+		where += " AND seq <= ?"
+		args = append(args, f.SeqTo)
+	}
 	var total int64
 	if err := r.db.QueryRowContext(ctx,
 		`SELECT count(*) FROM assets `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	query := `SELECT ` + assetCols + ` FROM assets ` + where + ` ORDER BY asset_id DESC`
+	orderBy := " ORDER BY asset_id DESC"
+	switch f.SortSeq {
+	case "seq_asc":
+		orderBy = " ORDER BY seq ASC"
+	case "seq_desc":
+		orderBy = " ORDER BY seq DESC"
+	}
+	query := `SELECT ` + assetCols + ` FROM assets ` + where + orderBy
 	if f.Size > 0 {
 		query += " LIMIT ? OFFSET ?"
 		args = append(args, f.Size, (f.Page-1)*f.Size)
@@ -137,13 +165,13 @@ func (r *AssetRepo) Update(ctx context.Context, a *domain.Asset) error {
 		`UPDATE assets SET name=?, category=?, model=?, sn=?, buy_date=?, price=?,
 		 dept_id=?, keeper=?, location=?, status=?, unit=?, warranty_end=?, remark=?,
 		 parent_tag_id=?, location_id=?, qty=?, brand=?, keeper_phone=?, warranty_until=?,
-		 lat=?, lng=?, located_at=?,
+		 lat=?, lng=?, located_at=?, seq=?,
 		 updated_at=?
 		 WHERE tag_id=?`,
 		a.Name, a.Category, a.Model, a.Sn, dateToText(a.BuyDate), a.Price,
 		a.DeptID, a.Keeper, a.Location, a.Status, a.Unit, dateToText(a.WarrantyEnd), a.Remark,
 		a.ParentTagID, a.LocationID, a.Qty, a.Brand, a.KeeperPhone,
-		dateToText(a.WarrantyUntil), a.Lat, a.Lng, a.LocatedAt,
+		dateToText(a.WarrantyUntil), a.Lat, a.Lng, a.LocatedAt, a.Seq,
 		nowText(), a.TagID)
 	return err
 }
@@ -186,12 +214,16 @@ func scanAsset(row assetScanner) (*domain.Asset, error) {
 	var buyDate, warrantyEnd, createdAt, updatedAt, warrantyUntilNull sql.NullString
 	var parentTagID, brand, keeperPhone, locatedAt sql.NullString
 	var locationID, qty sql.NullInt64
+	var seq sql.NullInt64
 	if err := row.Scan(&a.AssetID, &a.TagID, &a.Name, &category, &model, &sn,
 		&buyDate, &price, &deptID, &keeper, &location, &a.Status, &unit,
 		&warrantyEnd, &remark, &createdAt, &updatedAt,
 		&parentTagID, &locationID, &qty, &brand, &keeperPhone,
-		&warrantyUntilNull, &lat, &lng, &locatedAt); err != nil {
+		&warrantyUntilNull, &lat, &lng, &locatedAt, &seq); err != nil {
 		return nil, err
+	}
+	if seq.Valid {
+		a.Seq = seq.Int64
 	}
 	a.Category = nullToPtr(category)
 	a.Model = nullToPtr(model)
