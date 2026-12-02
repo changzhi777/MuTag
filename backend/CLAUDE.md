@@ -128,6 +128,8 @@ e2e 为**进程内**集成测试（net/http/httptest 起 router，绕沙箱端�
 5. **`/t` 分流渠道归类（V1.18）**：`scanChannel` 按 UA 嗅探——`MicroMessenger` → weapp（优先级最高）、`QingMuApp`（mobile APK WebView 后缀）→ app、其余 → h5；**新增渠道要动三处**：此纯函数 + TestScanChannel 断言 + **双方言 CHECK 约束迁移**（0005 先例——漏迁移则 Insert 静默失败，现已有日志留痕）。
 
 6. **手动 SQL 补数据的时间格式**：asset_events/各表 created_at 为 TEXT，系统写入格式 = RFC3339 带 **+00:00** 完整偏移（nowText()）；PG 的 now()::text 输出 **+00** 短偏移——timeFromText 解析失败会让 H5 履历列表**整体静默置空**（2026-11-24 补录挂载履历踩坑）。手动补数据用 `nowText()` 同格式（T 分隔 + :00 结尾），补完 curl H5 验履历非空。
+7. **macOS tar 打包的 AppleDouble 坑（2026-11-24 106 实锤）**：mac tar 为每个文件生成 `._filename` 资源叉条目——106 解压后 `._0001_init.pg.up.sql` 被 Go 迁移器当 PG 迁移执行 → 二进制垃圾 → 08P01 crash 循环（106 服务 502）。规避：打包用 `COPYFILE_DISABLE=1 tar --exclude=._*` 或 git pull/rsync；中招后 `find . -name "._*" -type f -delete` 清理重建。
+
 
 ## 相关文件清单
 
