@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { App, Button, Cascader, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Tree } from "antd";
+import { App, Button, Cascader, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Tree } from "antd";
 import { PlusOutlined, ScanOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { api, post, put, del } from "../api/client";
@@ -24,6 +24,7 @@ export default function Assets() {
   const [seqFrom, setSeqFrom] = useState("");
   const [seqTo, setSeqTo] = useState("");
   const [sortSeq, setSortSeq] = useState<"" | "seq_asc" | "seq_desc">("");
+  const [showScrap, setShowScrap] = useState(false);
   const [loading, setLoading] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
@@ -46,7 +47,8 @@ export default function Assets() {
       const qs = new URLSearchParams({
         page: String(page), size: String(size),
         keyword, status: statusFilter,
-        seq: seqFilter, seq_from: seqFrom, seq_to: seqTo, sort_seq: sortSeq
+        seq: seqFilter, seq_from: seqFrom, seq_to: seqTo, sort_seq: sortSeq,
+        show_scrap: showScrap ? "1" : ""
       });
       const res = await api<{ total: number; items: Asset[] }>(`/assets?${qs}`);
       setItems(res.items);
@@ -56,7 +58,7 @@ export default function Assets() {
     } finally {
       setLoading(false);
     }
-  }, [page, size, keyword, statusFilter, seqFilter, seqFrom, seqTo, sortSeq]);
+  }, [page, size, keyword, statusFilter, seqFilter, seqFrom, seqTo, sortSeq, showScrap]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -166,6 +168,12 @@ export default function Assets() {
           onChange={(v) => { setPage(1); setSortSeq((v as "") || ""); }}
           style={{ width: 120 }}
         />
+        <Checkbox
+          checked={showScrap}
+          onChange={(e) => { setPage(1); setShowScrap(e.target.checked); }}
+        >
+          显示已报废
+        </Checkbox>
         <Button icon={<ScanOutlined style={{ fontSize: 15 }} />} onClick={() => setScanOpen(true)}>扫码识别</Button>
         <Button onClick={() => setLocMgrOpen(true)}>位置管理</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>

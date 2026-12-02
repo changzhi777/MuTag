@@ -64,6 +64,9 @@ type AssetFilter struct {
 	SeqFrom int64  // 序号区间下界（0=不限）
 	SeqTo   int64  // 序号区间上界（0=不限）
 	SortSeq string // "" 默认 asset_id DESC；"seq_asc"=序号升序；"seq_desc"=序号降序
+	// ShowScrap=false（默认）且未指定 Status 时排除已报废（台账默认不显示报废记录）；
+	// ShowScrap=true 全量显示；用户主动选 Status=scrapped 时不受此开关影响
+	ShowScrap bool
 	Page    int
 	Size    int // <=0 时不分页（导出全量）
 }
@@ -96,6 +99,10 @@ func (r *AssetRepo) List(ctx context.Context, f AssetFilter) ([]domain.Asset, in
 	if f.Seq > 0 {
 		where += " AND seq = ?"
 		args = append(args, f.Seq)
+	}
+	if !f.ShowScrap && f.Status == "" {
+		where += " AND status <> ?"
+		args = append(args, domain.AssetScrap)
 	}
 	if f.SeqFrom > 0 {
 		where += " AND seq >= ?"

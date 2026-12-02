@@ -108,13 +108,14 @@ func (d Deps) listAssets(c *gin.Context) {
 		size = 20
 	}
 	items, total, err := d.Store.Assets().List(c.Request.Context(), repo.AssetFilter{
-		Keyword: strings.TrimSpace(c.Query("keyword")),
-		Status:  c.Query("status"),
-		Seq:     seqQuery(c.Query("seq")),
-		SeqFrom: seqQuery(c.Query("seq_from")),
-		SeqTo:   seqQuery(c.Query("seq_to")),
-		SortSeq: c.Query("sort_seq"),
-		Page:    page, Size: size,
+		Keyword:   strings.TrimSpace(c.Query("keyword")),
+		Status:    c.Query("status"),
+		Seq:       seqQuery(c.Query("seq")),
+		SeqFrom:   seqQuery(c.Query("seq_from")),
+		SeqTo:     seqQuery(c.Query("seq_to")),
+		SortSeq:   c.Query("sort_seq"),
+		ShowScrap: c.Query("show_scrap") == "1",
+		Page:      page, Size: size,
 	})
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
