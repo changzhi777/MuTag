@@ -1,7 +1,11 @@
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Layout, Menu } from "antd";
-import { ClearOutlined, HomeOutlined, LogoutOutlined, MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, StarOutlined, TableOutlined, TeamOutlined, UploadOutlined } from "@ant-design/icons";
-import { useEffect } from "react";
+import { Avatar, Dropdown, Grid, Layout, Menu, Space, Typography } from "antd";
+import {
+  AppstoreOutlined, ClearOutlined, EditOutlined, LogoutOutlined, MenuOutlined,
+  MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, SettingOutlined, SwapOutlined,
+  TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined
+} from "@ant-design/icons";
+import { useEffect, useState } from "react";
 import { clearToken, getToken } from "./api/client";
 import Login from "./pages/Login";
 import Assets from "./pages/Assets";
@@ -16,50 +20,123 @@ import Admins from "./pages/Admins";
 
 const { Sider, Content, Header } = Layout;
 
+// 功能域分组导航（ui-relayout 方案一期）：submenu 只改菜单形态不改路由，
+// codes/print/import/grid/finance/cleanup/admins 七条路径原样保留。
+// 工作台/位置管理/报表导出/盘点核对为后续槽位（二期与四期落位），一期不画空菜单。
+const MENU_ITEMS = [
+  {
+    key: "grp-assets", icon: <AppstoreOutlined />, label: "资产管理",
+    children: [
+      { key: "assets", icon: <TableOutlined />, label: "资产台账" },
+      { key: "grid", icon: <EditOutlined />, label: "表格编辑" }
+    ]
+  },
+  {
+    key: "grp-codes", icon: <QrcodeOutlined />, label: "活码中心",
+    children: [
+      { key: "codes", icon: <TagOutlined />, label: "码管理" },
+      { key: "print", icon: <PrinterOutlined />, label: "打印工场" }
+    ]
+  },
+  {
+    key: "grp-data", icon: <SwapOutlined />, label: "数据进出",
+    children: [
+      { key: "import", icon: <UploadOutlined />, label: "批量导入" },
+      { key: "finance", icon: <MoneyCollectOutlined />, label: "财务对接" }
+    ]
+  },
+  {
+    key: "grp-maint", icon: <ToolOutlined />, label: "数据维护",
+    children: [{ key: "cleanup", icon: <ClearOutlined />, label: "重复清理" }]
+  },
+  {
+    key: "grp-sys", icon: <SettingOutlined />, label: "系统",
+    children: [{ key: "admins", icon: <TeamOutlined />, label: "管理员" }]
+  }
+];
+
+// 当前路径 → 菜单叶子 key（"/" 即台账；/stats 过渡保留，无菜单高亮）
+function leafKeyOf(pathname: string): string {
+  if (pathname === "/") return "assets";
+  return pathname.slice(1);
+}
+
+// 当前路径 → Header 标题（菜单树里找叶子 label，找不到给空）
+function pageTitleOf(pathname: string): string {
+  const key = leafKeyOf(pathname);
+  for (const grp of MENU_ITEMS) {
+    const leaf = grp.children.find((c) => c.key === key);
+    if (leaf) return leaf.label;
+  }
+  return "";
+}
+
 function Shell() {
   const nav = useNavigate();
   const loc = useLocation();
-  const selected = loc.pathname === "/" ? ["assets"] : [loc.pathname.slice(1)];
+  const screens = Grid.useBreakpoint();
+  const [collapsed, setCollapsed] = useState(false);
+  const selected = [leafKeyOf(loc.pathname)];
+  const adminName = sessionStorage.getItem("mutag_admin_name") || "管理员";
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
-      <Sider theme="dark" width={200}>
-        <div style={{ color: "#fff", padding: "20px 24px", fontWeight: 600, fontSize: 16 }}>
-          MuTag 管理后台
+      <Sider
+        theme="light"
+        width={200}
+        collapsible
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        breakpoint="lg"
+        collapsedWidth={screens.lg ? 80 : 0}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "16px 16px 8px", overflow: "hidden" }}>
+          <img src="/logo.png" alt="青沐" style={{ width: 28, height: 28, flexShrink: 0 }} />
+          {!collapsed && (
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 15, color: "#0f172a", lineHeight: 1.2 }}>青沐码</div>
+              <div style={{ fontSize: 11, color: "#94a3b8" }}>资产活码管理</div>
+            </div>
+          )}
         </div>
         <Menu
-          theme="dark"
           mode="inline"
           selectedKeys={selected}
-          onClick={({ key }) => nav(key === "assets" ? "/" : `/${key}`)}
-          items={[
-            { key: "assets", icon: <HomeOutlined />, label: "资产台账" },
-            { key: "codes", icon: <QrcodeOutlined />, label: "码管理" },
-            { key: "print", icon: <PrinterOutlined />, label: "码版面打印" },
-            { key: "import", icon: <UploadOutlined />, label: "批量导入" },
-            { key: "grid", icon: <TableOutlined />, label: "表格编辑" },
-            { key: "finance", icon: <MoneyCollectOutlined />, label: "财务对接" },
-            { key: "cleanup", icon: <ClearOutlined />, label: "重复清理" },
-            { key: "stats", icon: <StarOutlined />, label: "统计" },
-            { key: "admins", icon: <TeamOutlined />, label: "管理员" }
-          ]}
+          defaultOpenKeys={["grp-assets"]}
+          onClick={({ key }) => nav(`/${key}`)}
+          items={MENU_ITEMS}
         />
-        <div style={{ color: "#6b7280", padding: "12px 24px", fontSize: 12, position: "absolute", bottom: 16 }}>
+        <div style={{ color: "#cbd5e1", padding: "12px 24px", fontSize: 12, position: "absolute", bottom: 16 }}>
           {`V${__APP_VERSION__}`}
         </div>
       </Sider>
       <Layout>
-        <Header style={{ background: "#fff", display: "flex", justifyContent: "flex-end", alignItems: "center", paddingInline: 24 }}>
-          <a
-            onClick={() => {
-              clearToken();
-              nav("/login");
+        <Header
+          style={{
+            background: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center",
+            paddingInline: 16, borderBottom: "1px solid #f0f0f0"
+          }}
+        >
+          <Space size="middle">
+            {!screens.lg && <MenuOutlined style={{ fontSize: 16 }} onClick={() => setCollapsed(false)} />}
+            <Typography.Text strong>{pageTitleOf(loc.pathname)}</Typography.Text>
+          </Space>
+          <Dropdown
+            menu={{
+              items: [{ key: "logout", icon: <LogoutOutlined />, label: "退出登录" }],
+              onClick: () => {
+                clearToken();
+                nav("/login");
+              }
             }}
           >
-            <LogoutOutlined /> 退出
-          </a>
+            <Space style={{ cursor: "pointer" }} size={8}>
+              <Avatar size="small" icon={<UserOutlined />} />
+              <span>{adminName}</span>
+            </Space>
+          </Dropdown>
         </Header>
-        <Content style={{ padding: 24, background: "#F5F7FA" }}>
+        <Content style={{ padding: screens.lg ? 24 : 16, background: "#F5F7FA" }}>
           <Outlet />
         </Content>
       </Layout>
@@ -76,19 +153,21 @@ function RequireAuth() {
 
 export default function App() {
   useEffect(() => {
-    document.title = "MuTag 管理后台";
+    document.title = "青沐码 · 资产活码管理";
   }, []);
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<RequireAuth />}>
+        {/* "/" 一期仍渲染台账（二期切工作台 Dashboard）；/assets 为台账正式路径（提前就位） */}
         <Route path="/" element={<Assets />} />
+        <Route path="/assets" element={<Assets />} />
+        <Route path="/stats" element={<Stats />} />
         <Route path="/codes" element={<Codes />} />
         <Route path="/print" element={<PrintPage />} />
         <Route path="/import" element={<ImportPage />} />
         <Route path="/grid" element={<GridEdit />} />
         <Route path="/finance" element={<Finance />} />
-        <Route path="/stats" element={<Stats />} />
         <Route path="/cleanup" element={<CleanupPage />} />
         <Route path="/admins" element={<Admins />} />
       </Route>
