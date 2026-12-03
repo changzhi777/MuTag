@@ -25,7 +25,8 @@ case "$MODE" in
     calc
     ;;
   apply)
-    if [ -n "$(git status --porcelain)" ]; then
+    # -uno：untracked 不阻塞发版（仅已跟踪变更视为脏）
+    if [ -n "$(git status --porcelain -uno)" ]; then
       echo "拒绝发版：工作区有未提交变更（版本必须锚定已验证状态）" >&2
       exit 1
     fi
@@ -49,7 +50,8 @@ case "$MODE" in
     git add VERSION version.json CHANGELOG.md
     git commit -m "chore: release $V"
     git tag "$V"
-    git push origin main --tags
+    # HEAD:main：worktree 场景下本地 main 引用可能滞后，推 HEAD 才能把当前版本带上远端
+    git push origin HEAD:main --tags
     echo "✅ 已发布 $V (git_sha=$SHORT)"
     ;;
   *)
