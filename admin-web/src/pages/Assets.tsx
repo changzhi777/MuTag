@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { App, Button, Cascader, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Tree } from "antd";
-import { PlusOutlined, ScanOutlined } from "@ant-design/icons";
+import { App, Badge, Button, Cascader, Checkbox, Col, Divider, Drawer, Form, Grid, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Tree, Typography } from "antd";
+import { DownOutlined, DownloadOutlined, PlusOutlined, ScanOutlined, UpOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
-import { api, post, put, del } from "../api/client";
+import { api, getToken, post, put, del } from "../api/client";
 import { STATUS_COLOR, STATUS_TEXT, type Asset, type AssetDraft, type AssetStatus, type Location } from "../types";
 import ScanCamera from "./ScanCamera";
 
@@ -15,6 +15,7 @@ function fmtDate(v: string | null): string {
 
 export default function Assets() {
   const { message } = App.useApp();
+  const screens = Grid.useBreakpoint();
   const [searchParams] = useSearchParams();
   const [items, setItems] = useState<Asset[]>([]);
   const [total, setTotal] = useState(0);
@@ -28,12 +29,44 @@ export default function Assets() {
   const [seqTo, setSeqTo] = useState("");
   const [sortSeq, setSortSeq] = useState<"" | "seq_asc" | "seq_desc">("");
   const [showScrap, setShowScrap] = useState(false);
+  const [advOpen, setAdvOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
   const [creating, setCreating] = useState(false);
   const [locations, setLocations] = useState<Location[]>([]);
   const [locMgrOpen, setLocMgrOpen] = useState(false);
+
+  // 高级筛选生效计数（Badge 提示收起时仍有筛选在跑）
+  const advCount = [seqFilter, seqFrom, seqTo, sortSeq, showScrap ? "1" : ""].filter(Boolean).length;
+
+  const onExport = async () => {
+    setExporting(true);
+    try {
+      const qs = new URLSearchParams({ keyword, status: statusFilter });
+      const res = await fetch(`/api/admin/assets/export.xlsx?${qs}`, {
+        headers: { Authorization: `Bearer ${getToken()}` }
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `导出失败（${res.status}）`);
+      }
+      const blob = await res.blob();
+      const fname = `MuTag资产台账_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      a.click();
+      URL.revokeObjectURL(url);
+      message.success("台账已导出（全字段，含当前筛选）");
+    } catch (e) {
+      message.error((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const loadLocations = useCallback(async () => {
     try {
@@ -126,70 +159,113 @@ export default function Assets() {
 
   return (
     <div>
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Input.Search
-          placeholder="搜名称/码号/保管人/SN"
-          allowClear
-          onSearch={(v) => { setPage(1); setKeyword(v); }}
-          style={{ width: 260 }}
-        />
-        <Select
-          placeholder="状态筛选"
-          allowClear
-          options={STATUS_OPTIONS}
-          onChange={(v) => { setPage(1); setStatusFilter(v || ""); }}
-          style={{ width: 120 }}
-        />
-        <InputNumber
-          placeholder="序号"
-          min={1}
-          precision={0}
-          onChange={(v) => { setPage(1); setSeqFilter(v ? String(v) : ""); }}
-          style={{ width: 100 }}
-        />
-        <InputNumber
-          placeholder="序号从"
-          min={1}
-          precision={0}
-          onChange={(v) => { setPage(1); setSeqFrom(v ? String(v) : ""); }}
-          style={{ width: 100 }}
-        />
-        <InputNumber
-          placeholder="序号至"
-          min={1}
-          precision={0}
-          onChange={(v) => { setPage(1); setSeqTo(v ? String(v) : ""); }}
-          style={{ width: 100 }}
-        />
-        <Select
-          placeholder="按序号排序"
-          allowClear
-          options={[
-            { value: "seq_asc", label: "序号升序" },
-            { value: "seq_desc", label: "序号降序" }
-          ]}
-          onChange={(v) => { setPage(1); setSortSeq((v as "") || ""); }}
-          style={{ width: 120 }}
-        />
-        <Checkbox
-          checked={showScrap}
-          onChange={(e) => { setPage(1); setShowScrap(e.target.checked); }}
-        >
-          显示已报废
-        </Checkbox>
-        <Button icon={<ScanOutlined style={{ fontSize: 15 }} />} onClick={() => setScanOpen(true)}>扫码识别</Button>
-        <Button onClick={() => setLocMgrOpen(true)}>位置管理</Button>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
-          新建资产
-        </Button>
-      </Space>
+      {/* 操作行：导出 / 扫码 / 新建 右置 */}
+      <Row justify="end" style={{ marginBottom: 12 }}>
+        <Space>
+          <Button icon={<DownloadOutlined />} loading={exporting} onClick={onExport}>导出 Excel</Button>
+          <Button icon={<ScanOutlined style={{ fontSize: 15 }} />} onClick={() => setScanOpen(true)}>扫码识别</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+            新建资产
+          </Button>
+        </Space>
+      </Row>
+
+      {/* 常用筛选行：关键词 + 状态 + 更多筛选入口 */}
+      <Row gutter={8} style={{ marginBottom: advOpen ? 8 : 12 }}>
+        <Col flex="auto">
+          <Input.Search
+            placeholder="搜名称/码号/保管人/SN"
+            allowClear
+            onSearch={(v) => { setPage(1); setKeyword(v); }}
+          />
+        </Col>
+        <Col>
+          <Select
+            placeholder="状态筛选"
+            allowClear
+            options={STATUS_OPTIONS}
+            onChange={(v) => { setPage(1); setStatusFilter(v || ""); }}
+            value={statusFilter || undefined}
+            style={{ width: 120 }}
+          />
+        </Col>
+        <Col>
+          <Badge count={advCount} size="small" offset={[-4, 0]}>
+            <Typography.Link onClick={() => setAdvOpen(!advOpen)}>
+              {advOpen ? "收起筛选" : "更多筛选"} {advOpen ? <UpOutlined /> : <DownOutlined />}
+            </Typography.Link>
+          </Badge>
+        </Col>
+        <Col>
+          <Button type="text" size="small" onClick={() => setLocMgrOpen(true)}>位置管理</Button>
+        </Col>
+      </Row>
+
+      {/* 高级筛选行（条件渲染）：序号 / 序号区间 / 排序 / 已报废 */}
+      {advOpen && (
+        <Row gutter={8} align="middle" style={{ marginBottom: 12 }}>
+          <Col>
+            <InputNumber
+              placeholder="序号"
+              min={1}
+              precision={0}
+              onChange={(v) => { setPage(1); setSeqFilter(v ? String(v) : ""); }}
+              style={{ width: 90 }}
+            />
+          </Col>
+          <Col>
+            <Space.Compact>
+              <InputNumber
+                placeholder="序号从"
+                min={1}
+                precision={0}
+                onChange={(v) => { setPage(1); setSeqFrom(v ? String(v) : ""); }}
+                style={{ width: 90 }}
+              />
+              <Input
+                disabled
+                style={{ width: 28, textAlign: "center", padding: 0, backgroundColor: "transparent" }}
+                placeholder="~"
+              />
+              <InputNumber
+                placeholder="序号至"
+                min={1}
+                precision={0}
+                onChange={(v) => { setPage(1); setSeqTo(v ? String(v) : ""); }}
+                style={{ width: 90 }}
+              />
+            </Space.Compact>
+          </Col>
+          <Col>
+            <Select
+              placeholder="按序号排序"
+              allowClear
+              options={[
+                { value: "seq_asc", label: "序号升序" },
+                { value: "seq_desc", label: "序号降序" }
+              ]}
+              onChange={(v) => { setPage(1); setSortSeq((v as "") || ""); }}
+              style={{ width: 120 }}
+            />
+          </Col>
+          <Col>
+            <Checkbox
+              checked={showScrap}
+              onChange={(e) => { setPage(1); setShowScrap(e.target.checked); }}
+            >
+              显示已报废
+            </Checkbox>
+          </Col>
+        </Row>
+      )}
 
       <Table
         rowKey="tag_id"
-        columns={columns}
+        columns={screens.md ? columns : columns.filter((c) => !["品牌", "单位", "所属设备", "采购日期"].includes(String(c.title)))}
         dataSource={items}
         loading={loading}
         size="middle"
+        scroll={{ x: "max-content" }}
         pagination={{
           current: page, pageSize: size, total, showSizeChanger: true,
           showTotal: (t) => `共 ${t} 条`,
@@ -207,7 +283,7 @@ export default function Assets() {
       <Drawer
         title={`编辑 · ${editing?.tag_id ?? ""}`}
         open={editing !== null}
-        width={480}
+        width={Math.min(480, window.innerWidth)}
         onClose={() => setEditing(null)}
         destroyOnHidden
       >
@@ -327,69 +403,39 @@ function AssetForm(props: {
         locPath: initLocPath
       } : { status: "in_use", qty: 1 }}
     >
-      <Space size="middle" style={{ display: "flex" }}>
-        <Form.Item name="seq" label="序号（留空=自动）" style={{ width: 150 }}>
-          <InputNumber min={1} precision={0} placeholder="自动分配" />
-        </Form.Item>
-        <Form.Item name="name" label="名称" rules={[{ required: true, message: "名称必填" }]} style={{ width: 280 }}>
-          <Input />
-        </Form.Item>
-      </Space>
-      <Space size="middle" style={{ display: "flex" }}>
-        <Form.Item name="keeper" label="保管人" style={{ width: 140 }}>
-          <Input />
-        </Form.Item>
-        <Form.Item name="keeper_phone" label="保管人电话" style={{ width: 160 }}>
-          <Input />
-        </Form.Item>
-        <Form.Item name="unit" label="单位" style={{ width: 90 }}>
-          <Input />
-        </Form.Item>
-        <Form.Item name="buy_date" label="采购日期" style={{ width: 170 }}>
-          <Input placeholder="YYYY-MM-DD" />
-        </Form.Item>
-      </Space>
-      <Space size="middle" style={{ display: "flex" }}>
-        <Form.Item name="brand" label="品牌" style={{ width: 140 }}>
-          <Input />
-        </Form.Item>
-        <Form.Item name="model" label="型号" style={{ width: 140 }}>
-          <Input />
-        </Form.Item>
-        <Form.Item name="sn" label="SN" style={{ width: 200 }}>
-          <Input />
-        </Form.Item>
-      </Space>
-      <Space size="middle" style={{ display: "flex" }}>
-        <Form.Item name="price" label="价格" style={{ width: 140 }}>
-          <InputNumber style={{ width: "100%" }} min={0} precision={2} />
-        </Form.Item>
-        <Form.Item name="qty" label="数量" style={{ width: 100 }}>
-          <InputNumber style={{ width: "100%" }} min={1} precision={0} />
-        </Form.Item>
-        <Form.Item name="status" label="状态" style={{ width: 140 }}>
-          <Select options={STATUS_OPTIONS} />
-        </Form.Item>
-      </Space>
-      <Space size="middle" style={{ display: "flex" }}>
-        <Form.Item name="locPath" label="安装位置（区域 → 点位）">
-          <Cascader options={locOptions} placeholder="选择位置" changeOnSelect />
-        </Form.Item>
-        <Form.Item name="location" label="位置（旧文本）">
-          <Input placeholder="历史自由文本" />
-        </Form.Item>
-      </Space>
-      <Space size="middle" style={{ display: "flex" }}>
-        <Form.Item name="parent_tag_id" label="所属设备码号（部件挂载）" style={{ width: 240 }}>
-          <Input placeholder="如 MT-2026-000026，空=独立资产" />
-        </Form.Item>
-        <Form.Item name="warranty_until" label="维保到期" style={{ width: 170 }}>
-          <Input placeholder="YYYY-MM-DD" />
-        </Form.Item>
-      </Space>
-      <Form.Item name="remark" label="备注">
-        <Input.TextArea rows={2} />
-      </Form.Item>
+      {/* 表单四段分组（纯布局重构，字段与校验逻辑不变） */}
+      <Divider titlePlacement="left" plain style={{ marginTop: 0 }}>基本信息</Divider>
+      <Row gutter={12}>
+        <Col xs={12}><Form.Item name="seq" label="序号（留空=自动）"><InputNumber min={1} precision={0} placeholder="自动分配" style={{ width: "100%" }} /></Form.Item></Col>
+        <Col xs={12}><Form.Item name="name" label="名称" rules={[{ required: true, message: "名称必填" }]}><Input /></Form.Item></Col>
+        <Col xs={12}><Form.Item name="keeper" label="保管人"><Input /></Form.Item></Col>
+        <Col xs={12}><Form.Item name="keeper_phone" label="保管人电话"><Input /></Form.Item></Col>
+        <Col xs={8}><Form.Item name="unit" label="单位"><Input /></Form.Item></Col>
+        <Col xs={16}><Form.Item name="buy_date" label="采购日期"><Input placeholder="YYYY-MM-DD" /></Form.Item></Col>
+      </Row>
+
+      <Divider titlePlacement="left" plain>财务信息</Divider>
+      <Row gutter={12}>
+        <Col xs={12}><Form.Item name="brand" label="品牌"><Input /></Form.Item></Col>
+        <Col xs={12}><Form.Item name="model" label="型号"><Input /></Form.Item></Col>
+        <Col xs={12}><Form.Item name="sn" label="SN"><Input /></Form.Item></Col>
+        <Col xs={8}><Form.Item name="price" label="价格"><InputNumber style={{ width: "100%" }} min={0} precision={2} /></Form.Item></Col>
+        <Col xs={8}><Form.Item name="qty" label="数量"><InputNumber style={{ width: "100%" }} min={1} precision={0} /></Form.Item></Col>
+        <Col xs={8}><Form.Item name="status" label="状态"><Select options={STATUS_OPTIONS} /></Form.Item></Col>
+      </Row>
+
+      <Divider titlePlacement="left" plain>归属与位置</Divider>
+      <Row gutter={12}>
+        <Col xs={24}><Form.Item name="locPath" label="安装位置（区域 → 点位）"><Cascader options={locOptions} placeholder="选择位置" changeOnSelect /></Form.Item></Col>
+        <Col xs={24}><Form.Item name="location" label="位置（旧文本）"><Input placeholder="历史自由文本" /></Form.Item></Col>
+        <Col xs={24}><Form.Item name="parent_tag_id" label="所属设备码号（部件挂载）"><Input placeholder="如 MT-2026-000026，空=独立资产" /></Form.Item></Col>
+      </Row>
+
+      <Divider titlePlacement="left" plain>维保与备注</Divider>
+      <Row gutter={12}>
+        <Col xs={24}><Form.Item name="warranty_until" label="维保到期"><Input placeholder="YYYY-MM-DD" /></Form.Item></Col>
+        <Col xs={24}><Form.Item name="remark" label="备注"><Input.TextArea rows={2} /></Form.Item></Col>
+      </Row>
       <Button type="primary" htmlType="submit" block loading={loading}>
         保存
       </Button>

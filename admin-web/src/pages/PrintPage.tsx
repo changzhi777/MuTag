@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { App, Alert, Button, Card, Checkbox, Col, Radio, Row, Select, Space, Spin, Statistic, Tabs, Typography } from "antd";
-import { DownloadOutlined, PrinterOutlined, ReloadOutlined } from "@ant-design/icons";
+import { App, Alert, Badge, Button, Card, Checkbox, Col, Drawer, Input, Radio, Row, Select, Space, Spin, Statistic, Tabs, Typography } from "antd";
+import { DownloadOutlined, PrinterOutlined, ReloadOutlined, SettingOutlined } from "@ant-design/icons";
 import QRCodeStyling from "qr-code-styling";
 import JSZip from "jszip";
 import { api } from "../api/client";
@@ -114,6 +114,8 @@ export default function PrintPage() {
   const [ziping, setZiping] = useState(false);
   const [liveBase, setLiveBase] = useState(window.location.origin); // 服务端 BASE_URL 下发（fallback origin）
   const [statusFilter, setStatusFilter] = useState(""); // 客户端状态筛选（假控件修复：onChange 真正生效）
+  const [kw, setKw] = useState(""); // 左列客户端关键词搜索（数据全在内存，纯 filter）
+  const [settingsOpen, setSettingsOpen] = useState(false); // 设置 Drawer（模板+码美化收纳）
   const gridRef = useRef<HTMLDivElement>(null);
   const vpRef = useRef<HTMLDivElement>(null); // 预览视口（缩放包裹层）
   const [fit, setFit] = useState(1); // A4 预览缩放比（容器宽/794px，封顶 1）
@@ -155,10 +157,23 @@ export default function PrintPage() {
   }, [reload]);
 
   const chosen = useMemo(() => assets.filter((a) => selected.has(a.tag_id)), [assets, selected]);
-  const shown = useMemo(
-    () => (statusFilter ? assets.filter((a) => a.status === statusFilter) : assets),
-    [assets, statusFilter]
-  );
+  const shown = useMemo(() => {
+    const k = kw.trim().toLowerCase();
+    return assets.filter((a) =>
+      (statusFilter ? a.status === statusFilter : true) &&
+      (!k || [a.name, a.tag_id, a.keeper, a.sn].some((v) => (v || "").toLowerCase().includes(k)))
+    );
+  }, [assets, statusFilter, kw]);
+  // 设置 Drawer 徽标：偏离默认配置的项数（模板/字段/码样式）
+  const cfgDiff = useMemo(() => {
+    let n = 0;
+    if (tplKey !== "40x30") n++;
+    if (fields.join() !== ["name", "tag_id", "keeper"].join()) n++;
+    for (const k of Object.keys(DEFAULT_STYLE) as (keyof QrStyle)[]) {
+      if (style[k] !== DEFAULT_STYLE[k]) n++;
+    }
+    return n;
+  }, [tplKey, fields, style]);
   const pages = useMemo(() => {
     const per = tpl.cols * tpl.rows;
     const out: Asset[][] = [];
@@ -337,6 +352,9 @@ export default function PrintPage() {
       <Space wrap style={{ marginBottom: 16 }}>
         <Typography.Title level={4} style={{ margin: 0 }}>码版面打印</Typography.Title>
         <Statistic title="已选" value={chosen.length} valueStyle={{ color: chosen.length ? "#0D9488" : undefined }} />
+        <Badge count={cfgDiff} size="small">
+          <Button icon={<SettingOutlined />} onClick={() => setSettingsOpen(true)}>打印设置</Button>
+        </Badge>
         <Button icon={<ReloadOutlined />} onClick={() => void reload()}>重载资产</Button>
         <Button icon={<PrinterOutlined />} type="primary" disabled={chosen.length === 0} onClick={() => window.print()}>
           打印（A4 × {pages.length} 页）
@@ -347,13 +365,20 @@ export default function PrintPage() {
       </Space>
 
       <Row gutter={16}>
-        <Col xs={24} xl={9}>
+        <Col xs={24} xl={8}>
           <Card size="small" title={`资产选择（${shown.length} 条）`} style={{ marginBottom: 16 }}>
             <Space style={{ marginBottom: 8 }} wrap>
+              <Input.Search
+                style={{ width: 180 }}
+                placeholder="搜名称/码号/保管人/SN"
+                allowClear
+                onSearch={setKw}
+                onChange={(e) => { if (!e.target.value) setKw(""); }}
+              />
               <Select style={{ width: 120 }} value={statusFilter} placeholder="状态筛选" options={STATUS_OPTIONS}
                 onChange={(v) => setStatusFilter(v)} />
             </Space>
-            <div style={{ maxHeight: 380, overflow: "auto" }}>
+            <div style={{ height: "calc(100vh - 300px)", minHeight: 320, overflow: "auto" }}>
               {loading ? <Spin style={{ display: "block", margin: "24px auto" }} /> : (
                 <table style={{ width: "100%", minWidth: 560, fontSize: 12, borderCollapse: "collapse" }}>
                   <tbody>
@@ -370,8 +395,17 @@ export default function PrintPage() {
             </div>
           </Card>
         </Col>
-        <Col xs={24} xl={15}>
-          <Card size="small" title="模板与码样式" style={{ marginBottom: 16 }} className="print-hide">
+        <Col xs={24} xl={16}>
+          {chosen.length === 0 && (
+            <Alert type="info" showIcon message="从左侧勾选需要贴码的资产，下方实时预览 A4 排版；模板与码美化在右上「打印设置」里调整" />
+          )}
+          <Drawer
+            title="打印设置"
+            width={Math.min(400, window.innerWidth)}
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            className="print-hide"
+          >
             <Tabs
               items={[
                 {
@@ -441,11 +475,7 @@ export default function PrintPage() {
                 }
               ]}
             />
-          </Card>
-
-          {chosen.length === 0 && (
-            <Alert type="info" showIcon message="从左侧勾选需要贴码的资产，下方实时预览 A4 排版" />
-          )}
+          </Drawer>
 
           <Card
             size="small"

@@ -126,6 +126,7 @@ func NewRouter(d Deps) *gin.Engine {
 			admins.PUT("/:id", d.updateAdmin)
 			admins.DELETE("/:id", d.deleteAdmin)
 		}
+		authed.GET("/assets/export.xlsx", d.exportAssets)
 
 		authed.GET("/stats", d.stats)
 		authed.GET("/stats/report.xlsx", d.statsReport)

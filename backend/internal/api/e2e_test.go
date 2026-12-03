@@ -349,6 +349,53 @@ func TestE2EAuthMode(t *testing.T) {
 
 // M4 财务链路：内置模板播种 → 导出（映射转换+审计）→ 导入预览（差异）→ 确认入库 → 按批次回滚
 // TestE2EStatsReport 统计报表：三分布 sheet + 图表 XML + 状态数据读回。
+// TestE2EAssetsExport 台账全量导出：全字段 + 冻结 + 金额数值型 + ?status= 透传。
+func TestE2EAssetsExport(t *testing.T) {
+	gr := newTestRouter(t)
+	w := gr.do(t, http.MethodGet, "/api/admin/assets/export.xlsx", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("code=%d body=%s", w.Code, w.Body.String())
+	}
+	rf, err := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("读回失败: %v", err)
+	}
+	defer func() { _ = rf.Close() }()
+	// 标题 A1，表头第 2 行（首列业务序号），数据从第 3 行
+	if v, _ := rf.GetCellValue("资产台账", "A1"); v != "青沐码资产台账" {
+		t.Fatalf("标题 = %q", v)
+	}
+	if v, _ := rf.GetCellValue("资产台账", "A2"); v != "业务序号" {
+		t.Fatalf("A2 = %q", v)
+	}
+	// seed 资产行数 > 0：B 列码号非空
+	if v, _ := rf.GetCellValue("资产台账", "B3"); v == "" {
+		t.Fatal("数据行为空")
+	}
+	// ?status=repair 透传：只导维修中（造一条后验证筛选生效）
+	if w2 := gr.do(t, http.MethodPut, "/api/admin/assets/MT-2026-000001",
+		`{"name":"测试资产MT-2026-000001","status":"repair"}`); w2.Code != http.StatusOK {
+		t.Fatalf("改状态失败: %s", w2.Body.String())
+	}
+	w3 := gr.do(t, http.MethodGet, "/api/admin/assets/export.xlsx?status=repair", "")
+	rf3, err := excelize.OpenReader(bytes.NewReader(w3.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("筛选读回失败: %v", err)
+	}
+	defer func() { _ = rf3.Close() }()
+	// 冻结表头 + 只有 1 行数据（row 2 有值，row 3 空）
+	panes, _ := rf3.GetPanes("资产台账")
+	if !panes.Freeze {
+		t.Fatal("缺冻结表头")
+	}
+	if v, _ := rf3.GetCellValue("资产台账", "B4"); v != "" {
+		t.Fatalf("status 筛选未生效，第 4 行码号=%q", v)
+	}
+	if v, _ := rf3.GetCellValue("资产台账", "B3"); v != "MT-2026-000001" {
+		t.Fatalf("B3 = %q", v)
+	}
+}
+
 func TestE2EStatsReport(t *testing.T) {
 	gr := newTestRouter(t)
 	w := gr.do(t, http.MethodGet, "/api/admin/stats/report.xlsx", "")

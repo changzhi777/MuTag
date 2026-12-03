@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { App, Alert, Button, Card, Popconfirm, Space, Spin, Statistic, Table, Tag, Typography } from "antd";
-import { CheckCircleOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Grid } from "antd";
+import { App, Alert, Button, Card, Input, Popconfirm, Space, Spin, Statistic, Table, Tag, Typography } from "antd";
+import { CheckCircleOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { DataGrid, renderTextEditor, type Column } from "react-data-grid";
 import "react-data-grid/lib/styles.css";
 import { api, post } from "../api/client";
@@ -79,11 +80,13 @@ void SYSTEM_STATUS; // 预留：状态下拉编辑器（当前文本编辑，后
 // 表格编辑页：台账全量网格行内编辑（类 Excel）→ 改动集走差异预览 → 人工确认入库（审计/回滚链路全复用）
 export default function GridEdit() {
   const { message } = App.useApp();
+  const screens = Grid.useBreakpoint();
   const [rows, setRows] = useState<GridRow[]>([]);
   const [snapshot, setSnapshot] = useState<GridRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [kw, setKw] = useState("");
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -114,6 +117,14 @@ export default function GridEdit() {
       }),
     [rows, snapshot]
   );
+
+  // 客户端快速筛选（全量已在内存，纯 filter；改动 diff 仍走全量 rows 不受影响）
+  const shown = useMemo(() => {
+    const k = kw.trim().toLowerCase();
+    return k
+      ? rows.filter((r) => [r.name, r.tag_id, r.keeper, r.sn, r.brand].some((v) => v.toLowerCase().includes(k)))
+      : rows;
+  }, [rows, kw]);
 
   const columns: Column<GridRow>[] = useMemo(
     () => [
@@ -196,6 +207,14 @@ export default function GridEdit() {
         <Typography.Title level={4} style={{ margin: 0 }}>表格编辑</Typography.Title>
         <Statistic title="改动行" value={dirty.length} valueStyle={{ color: dirty.length > 0 ? "#fa8c16" : undefined }} />
         <Statistic title="资产总数" value={rows.length} />
+        <Input
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder="快速筛选（名称/码号/保管人/SN/品牌）"
+          value={kw}
+          onChange={(e) => setKw(e.target.value)}
+          style={{ width: 260 }}
+        />
         <Button icon={<ReloadOutlined />} onClick={() => void reload()}>重载</Button>
         <Popconfirm
           title="改动集将生成差异预览，确认？"
@@ -212,6 +231,10 @@ export default function GridEdit() {
           </Popconfirm>
         )}
       </Space>
+
+      {!screens.md && (
+        <Alert style={{ marginBottom: 16 }} type="warning" showIcon message="表格编辑建议在桌面端使用（网格宽度大，窄屏体验受限）" />
+      )}
 
       {preview && (
         <Alert
@@ -235,7 +258,7 @@ export default function GridEdit() {
         ) : (
           <DataGrid
             columns={columns}
-            rows={rows}
+            rows={shown}
             onRowsChange={setRows}
             getRowKey={(r: GridRow) => r._tag_id}
             rowHeight={34}
