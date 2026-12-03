@@ -1,7 +1,7 @@
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { Avatar, Dropdown, Grid, Layout, Menu, Space, Typography } from "antd";
 import {
-  AppstoreOutlined, ClearOutlined, EditOutlined, LogoutOutlined, MenuOutlined,
+  AppstoreOutlined, ClearOutlined, DashboardOutlined, EditOutlined, LogoutOutlined, MenuOutlined,
   MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, SettingOutlined, SwapOutlined,
   TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined
 } from "@ant-design/icons";
@@ -10,20 +10,21 @@ import { clearToken, getToken } from "./api/client";
 import Login from "./pages/Login";
 import Assets from "./pages/Assets";
 import Codes from "./pages/Codes";
+import Dashboard from "./pages/Dashboard";
 import Finance from "./pages/Finance";
 import GridEdit from "./pages/GridEdit";
 import ImportPage from "./pages/ImportPage";
 import PrintPage from "./pages/PrintPage";
-import Stats from "./pages/Stats";
 import CleanupPage from "./pages/CleanupPage";
 import Admins from "./pages/Admins";
 
 const { Sider, Content, Header } = Layout;
 
-// 功能域分组导航（ui-relayout 方案一期）：submenu 只改菜单形态不改路由，
+// 功能域分组导航（ui-relayout 方案）：submenu 只改菜单形态不改路由，
 // codes/print/import/grid/finance/cleanup/admins 七条路径原样保留。
-// 工作台/位置管理/报表导出/盘点核对为后续槽位（二期与四期落位），一期不画空菜单。
+// 位置管理/报表导出/盘点核对为四期槽位，一期不画空菜单。
 const MENU_ITEMS = [
+  { key: "dashboard", icon: <DashboardOutlined />, label: "工作台" },
   {
     key: "grp-assets", icon: <AppstoreOutlined />, label: "资产管理",
     children: [
@@ -55,17 +56,18 @@ const MENU_ITEMS = [
   }
 ];
 
-// 当前路径 → 菜单叶子 key（"/" 即台账；/stats 过渡保留，无菜单高亮）
+// 当前路径 → 菜单叶子 key（"/" 即工作台；台账正式路径 /assets）
 function leafKeyOf(pathname: string): string {
-  if (pathname === "/") return "assets";
+  if (pathname === "/") return "dashboard";
   return pathname.slice(1);
 }
 
 // 当前路径 → Header 标题（菜单树里找叶子 label，找不到给空）
 function pageTitleOf(pathname: string): string {
   const key = leafKeyOf(pathname);
+  if (key === "dashboard") return "工作台";
   for (const grp of MENU_ITEMS) {
-    const leaf = grp.children.find((c) => c.key === key);
+    const leaf = grp.children?.find((c) => c.key === key);
     if (leaf) return leaf.label;
   }
   return "";
@@ -103,11 +105,11 @@ function Shell() {
           mode="inline"
           selectedKeys={selected}
           defaultOpenKeys={["grp-assets"]}
-          onClick={({ key }) => nav(`/${key}`)}
+          onClick={({ key }) => nav(key === "dashboard" ? "/" : `/${key}`)}
           items={MENU_ITEMS}
         />
         <div style={{ color: "#cbd5e1", padding: "12px 24px", fontSize: 12, position: "absolute", bottom: 16 }}>
-          {`V${__APP_VERSION__}`}
+          {__APP_VERSION__}
         </div>
       </Sider>
       <Layout>
@@ -159,10 +161,10 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<RequireAuth />}>
-        {/* "/" 一期仍渲染台账（二期切工作台 Dashboard）；/assets 为台账正式路径（提前就位） */}
-        <Route path="/" element={<Assets />} />
+        {/* "/" = 工作台 Dashboard；台账正式路径 /assets（旧 /stats 书签重定向工作台） */}
+        <Route path="/" element={<Dashboard />} />
         <Route path="/assets" element={<Assets />} />
-        <Route path="/stats" element={<Stats />} />
+        <Route path="/stats" element={<Navigate to="/" replace />} />
         <Route path="/codes" element={<Codes />} />
         <Route path="/print" element={<PrintPage />} />
         <Route path="/import" element={<ImportPage />} />

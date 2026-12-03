@@ -5,6 +5,7 @@ package api
 // 背景：本机沙箱禁本地端口绑定，httptest.Server 起不来，故不经网络直接调 router。
 
 import (
+	"archive/zip"
 	"bytes"
 	"strconv"
 	"context"
@@ -347,6 +348,46 @@ func TestE2EAuthMode(t *testing.T) {
 }
 
 // M4 财务链路：内置模板播种 → 导出（映射转换+审计）→ 导入预览（差异）→ 确认入库 → 按批次回滚
+// TestE2EStatsReport 统计报表：三分布 sheet + 图表 XML + 状态数据读回。
+func TestE2EStatsReport(t *testing.T) {
+	gr := newTestRouter(t)
+	w := gr.do(t, http.MethodGet, "/api/admin/stats/report.xlsx", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("code=%d body=%s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "spreadsheetml") {
+		t.Fatalf("content-type=%s", ct)
+	}
+	// zip 层：图表 XML（状态 col + 分类 pie + 部门 col = 3 张）
+	zr, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
+	if err != nil {
+		t.Fatalf("zip: %v", err)
+	}
+	charts := 0
+	for _, fe := range zr.File {
+		if strings.HasPrefix(fe.Name, "xl/charts/chart") {
+			charts++
+		}
+	}
+	if charts != 3 {
+		t.Fatalf("charts = %d, want 3", charts)
+	}
+	// 读回：三 sheet + 状态分布数据（seed 资产状态）
+	rf, err := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("xlsx 读回失败: %v", err)
+	}
+	defer func() { _ = rf.Close() }()
+	for _, sheet := range []string{"状态分布", "分类分布", "部门分布"} {
+		if idx, _ := rf.GetSheetIndex(sheet); idx < 0 {
+			t.Fatalf("缺 sheet %s: %v", sheet, rf.GetSheetMap())
+		}
+	}
+	if v, _ := rf.GetCellValue("状态分布", "B3"); v == "" {
+		t.Fatal("状态分布数据为空")
+	}
+}
+
 func TestE2EFinanceChain(t *testing.T) {
 	gr := newTestRouter(t)
 

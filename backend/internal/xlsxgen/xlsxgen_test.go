@@ -2,6 +2,8 @@ package xlsxgen
 
 import (
 	"bytes"
+	"archive/zip"
+	"strings"
 	"testing"
 
 	"github.com/xuri/excelize/v2"
@@ -107,6 +109,55 @@ func TestBuildWorkbookPreRows(t *testing.T) {
 	panes, _ := f.GetPanes("Sheet")
 	if !panes.Freeze || panes.YSplit != 3 {
 		t.Fatalf("panes freeze=%v ysplit=%d, want freeze=true ysplit=3", panes.Freeze, panes.YSplit)
+	}
+}
+
+// TestBuildDistributionWorkbook 分布报表：三 sheet + 图表 XML + 数据读回。
+func TestBuildDistributionWorkbook(t *testing.T) {
+	f, err := BuildDistributionWorkbook([]DistributionSection{
+		{Sheet: "状态分布", Title: "资产状态分布", Header: []string{"状态", "数量"}, Rows: [][]any{{"在用", 3}, {"闲置", 1}}, Chart: "col"},
+		{Sheet: "分类分布", Title: "资产分类分布", Header: []string{"分类", "数量"}, Rows: [][]any{{"电脑设备", 2}}, Chart: "pie"},
+		{Sheet: "部门分布", Title: "部门资产分布", Header: []string{"部门", "数量"}, Rows: [][]any{{"D01", 3}}, Chart: ""},
+	})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	// zip 层：图表 XML 存在（col+pie 两张，空 Chart 的 sheet 不加）
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatalf("zip: %v", err)
+	}
+	chartCount := 0
+	for _, fe := range zr.File {
+		if strings.HasPrefix(fe.Name, "xl/charts/chart") {
+			chartCount++
+		}
+	}
+	if chartCount != 2 {
+		t.Fatalf("charts = %d, want 2", chartCount)
+	}
+	// 读回：sheet 名与数据值
+	rf, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = rf.Close() }()
+	// 默认 Sheet1 必须已删除（工作簿只剩一个 sheet 时删除被静默忽略的坑）
+	if idx, _ := rf.GetSheetIndex("Sheet1"); idx >= 0 {
+		t.Fatalf("Sheet1 残留: %v", rf.GetSheetMap())
+	}
+	if v, _ := rf.GetCellValue("状态分布", "A3"); v != "在用" {
+		t.Fatalf("A3 = %q", v)
+	}
+	if v, _ := rf.GetCellValue("状态分布", "B3"); v != "3" {
+		t.Fatalf("B3 = %q", v)
+	}
+	if v, _ := rf.GetCellValue("部门分布", "A1"); v != "部门资产分布" {
+		t.Fatalf("标题 A1 = %q", v)
 	}
 }
 

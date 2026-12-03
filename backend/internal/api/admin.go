@@ -4,6 +4,7 @@ package api
 
 import (
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"mutag/backend/internal/domain"
 	"mutag/backend/internal/repo"
+	"mutag/backend/internal/xlsxgen"
 )
 
 // assetReq 管理端资产编辑请求（tagID 不可改，由码表绑定）。
@@ -455,6 +457,54 @@ func (d Deps) stats(c *gin.Context) {	rows, err := d.Store.DB.QueryContext(c.Req
 		total += n
 	}
 	c.JSON(200, gin.H{"total": total, "by_status": byStatus})
+}
+
+// statsReport GET /api/admin/stats/report.xlsx —— 统计报表 xlsx：
+// 状态/分类/部门三分布各一 sheet（标题+冻结表头+数据+原生柱状/饼图），xlsxgen 出流。
+func (d Deps) statsReport(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	dist := func(query, sheet, title, chart string) xlsxgen.DistributionSection {
+		sec := xlsxgen.DistributionSection{
+			Sheet: sheet, Title: title, Header: []string{"名称", "数量"}, Chart: chart,
+		}
+		rows, err := d.Store.DB.QueryContext(ctx, query)
+		if err != nil {
+			return sec // 查询失败返回空 section（不阻断整表生成）
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			var n int64
+			if err := rows.Scan(&name, &n); err != nil {
+				continue
+			}
+			sec.Rows = append(sec.Rows, []any{name, n})
+		}
+		return sec
+	}
+
+	sections := []xlsxgen.DistributionSection{
+		dist(`SELECT status, count(*) FROM assets GROUP BY status ORDER BY 2 DESC`,
+			"状态分布", "资产状态分布", "col"),
+		dist(`SELECT COALESCE(NULLIF(category,''),'（未分类）'), count(*) FROM assets GROUP BY category ORDER BY 2 DESC`,
+			"分类分布", "资产分类分布", "pie"),
+		dist(`SELECT COALESCE(NULLIF(dept_id,''),'（未分配）'), count(*) FROM assets GROUP BY dept_id ORDER BY 2 DESC`,
+			"部门分布", "部门资产分布", "col"),
+	}
+
+	f, err := xlsxgen.BuildDistributionWorkbook(sections)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "生成统计报表失败: " + err.Error()})
+		return
+	}
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="mutag_stats_report.xlsx"`)
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buf.Bytes())
 }
 
 func deref(s *string) string {

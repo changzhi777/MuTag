@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { App, Button, Cascader, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Tree } from "antd";
 import { PlusOutlined, ScanOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
@@ -14,12 +15,14 @@ function fmtDate(v: string | null): string {
 
 export default function Assets() {
   const { message } = App.useApp();
+  const [searchParams] = useSearchParams();
   const [items, setItems] = useState<Asset[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
   const [keyword, setKeyword] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("");
+  // 支持工作台状态卡带 ?status= 预置筛选跳转（如 /assets?status=repair）
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get("status") || "");
   const [seqFilter, setSeqFilter] = useState("");
   const [seqFrom, setSeqFrom] = useState("");
   const [seqTo, setSeqTo] = useState("");
