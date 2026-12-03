@@ -119,7 +119,7 @@ export default function ImportPanel({ mappings }: { mappings: { mapping_id: stri
     { title: "日期", dataIndex: ["fields", "buy_date"], width: 110 },
     { title: "SN", dataIndex: ["fields", "sn"], width: 130 }
   ];
-  const updateCols: ColumnsType<PreviewResult["updates"][number]> = [
+  const updateCols: ColumnsType<NonNullable<PreviewResult["updates"]>[number]> = [
     { title: "文件行号", dataIndex: "row", width: 90 },
     { title: "资产码", dataIndex: "tag_id", width: 150 },
     {
@@ -222,15 +222,15 @@ export default function ImportPanel({ mappings }: { mappings: { mapping_id: stri
               message={`有 ${preview.summary.errors} 行错误将被跳过，其余行照常入库`}
             />
           )}
-          {preview.updates.length > 0 && (
+          {preview.updates?.length ? (
             <Table rowKey="row" size="small" title={() => "更新明细"} columns={updateCols} dataSource={preview.updates} pagination={false} />
-          )}
-          {preview.creates.length > 0 && (
+          ) : null}
+          {preview.creates?.length ? (
             <Table rowKey="row" size="small" title={() => "新增明细"} columns={createCols} dataSource={preview.creates} pagination={false} style={{ marginTop: 12 }} />
-          )}
-          {preview.errors.length > 0 && (
+          ) : null}
+          {preview.errors?.length ? (
             <Table rowKey="row" size="small" title={() => "错误行"} columns={errCols} dataSource={preview.errors} pagination={false} style={{ marginTop: 12 }} />
-          )}
+          ) : null}
         </Card>
       )}
 

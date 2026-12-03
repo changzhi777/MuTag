@@ -151,12 +151,12 @@ export interface ImportBatch {
   rolled_back_at: string | null;
 }
 
-// 预览响应：差异明细
+// 预览响应：差异明细（后端 Go nil slice 无错误时序列化为 null，三数组均可空——使用方须 ?? [] 兜底）
 export interface PreviewResult {
   batch_id: string;
-  creates: { row: number; fields: Record<string, string> }[];
-  updates: { row: number; asset_id: number; tag_id: string; new: Record<string, string>; old: Record<string, string> }[];
-  errors: { row: number; reason: string }[];
+  creates: { row: number; fields: Record<string, string> }[] | null;
+  updates: { row: number; asset_id: number; tag_id: string; new: Record<string, string>; old: Record<string, string> }[] | null;
+  errors: { row: number; reason: string }[] | null;
   summary: { creates: number; updates: number; errors: number };
 }
 
