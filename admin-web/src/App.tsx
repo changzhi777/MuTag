@@ -1,22 +1,24 @@
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Avatar, Dropdown, Grid, Layout, Menu, Space, Typography } from "antd";
+import { Avatar, Dropdown, Grid, Layout, Menu, Space, Spin, Typography } from "antd";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   AppstoreOutlined, ClearOutlined, DashboardOutlined, EditOutlined, LogoutOutlined, MenuOutlined,
   MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, SettingOutlined, SwapOutlined,
   TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined
 } from "@ant-design/icons";
-import { useEffect, useState } from "react";
 import { clearToken, getToken } from "./api/client";
 import Login from "./pages/Login";
 import Assets from "./pages/Assets";
 import Codes from "./pages/Codes";
 import Dashboard from "./pages/Dashboard";
 import Finance from "./pages/Finance";
-import GridEdit from "./pages/GridEdit";
 import ImportPage from "./pages/ImportPage";
 import PrintPage from "./pages/PrintPage";
 import CleanupPage from "./pages/CleanupPage";
 import Admins from "./pages/Admins";
+
+// GridEdit 用 Univer（全家桶体量大），路由级懒加载：仅访问 /grid 时拉 univer chunk
+const GridEdit = lazy(() => import("./pages/GridEdit"));
 
 const { Sider, Content, Header } = Layout;
 
@@ -168,7 +170,7 @@ export default function App() {
         <Route path="/codes" element={<Codes />} />
         <Route path="/print" element={<PrintPage />} />
         <Route path="/import" element={<ImportPage />} />
-        <Route path="/grid" element={<GridEdit />} />
+        <Route path="/grid" element={<Suspense fallback={<div style={{ padding: 40, textAlign: "center" }}><Spin size="large" /></div>}><GridEdit /></Suspense>} />
         <Route path="/finance" element={<Finance />} />
         <Route path="/cleanup" element={<CleanupPage />} />
         <Route path="/admins" element={<Admins />} />

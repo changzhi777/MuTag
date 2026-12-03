@@ -9,13 +9,16 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.0.0",
+    "@univerjs/preset-sheets-core": "^1.5.2",
+    "@univerjs/preset-sheets-data-validation": "^1.5.2",
+    "@univerjs/preset-sheets-filter": "^1.5.2",
+    "@univerjs/presets": "^1.5.2",
     "antd": "^6.0.0",
     "dayjs": "1.11.23",
     "jszip": "^3.10.2",
     "qr-code-styling": "^1.9.2",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
-    "react-data-grid": "7.0.0-beta.64",
     "react-dom": "^19.0.0",
     "react-router": "^7.0.0",
     "xlsx": "^0.18.5"

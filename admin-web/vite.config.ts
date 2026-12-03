@@ -14,8 +14,11 @@ export default defineConfig({
   },
   server: {
     port: 5180,
-    proxy: { "/api": "http://localhost:8080" }
+    proxy: { "/api": "http://localhost:8090" }
   },
   base: "/admin/",
-  build: { outDir: "dist" }
+  build: {
+    outDir: "dist"
+    // 不做 manualChunks：Univer 的传递依赖若被拆裂（双实例），内部单例状态为 null 会导致渲染 worker 崩溃白屏
+  }
 });
