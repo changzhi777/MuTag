@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"mutag/backend/internal/domain"
 	"mutag/backend/internal/repo"
+	"mutag/backend/internal/xlsxgen"
 )
 
 // newID 业务主键生成：前缀 + 纳秒基36 + 随机后缀。
@@ -144,6 +146,80 @@ func (d Deps) exportRows(c *gin.Context) {
 		"fixed_rows": mapping.Def.FixedRows,
 		"rows":       rows,
 	})
+}
+
+// exportFile POST /api/admin/fin/export/file —— 同一映射与审计链路，返回带格式 XLSX 文件流。
+// 金额列写数值型（财务软件可计算）+ 0.00 格式；fixed_rows 作为表头上方对位行；标题 = 模板名。
+// X-Job-Id 响应头供前端提示审计单号；JSON 端点（POST /fin/export）保留不动。
+func (d Deps) exportFile(c *gin.Context) {
+	var req exportReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	ctx := c.Request.Context()
+
+	mapping, err := d.Store.Mappings().Get(ctx, req.MappingID)
+	if err != nil {
+		c.JSON(404, gin.H{"error": "模板不存在"})
+		return
+	}
+
+	assets, _, err := d.Store.Assets().List(ctx, repo.AssetFilter{
+		Keyword: strings.TrimSpace(req.Keyword), Status: req.Status, Dept: req.Dept,
+		BuyFrom: req.BuyFrom, BuyTo: req.BuyTo,
+	})
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	cols := make([]xlsxgen.Column, 0, len(mapping.Def.Columns))
+	header := make([]string, 0, len(mapping.Def.Columns))
+	for _, col := range mapping.Def.Columns {
+		cols = append(cols, xlsxgen.Column{Name: col.Name, Money: col.Field == "price"})
+		header = append(header, col.Name)
+	}
+	cells := make([][]any, 0, len(assets))
+	for _, a := range assets {
+		row := make([]any, 0, len(mapping.Def.Columns))
+		for _, col := range mapping.Def.Columns {
+			if col.Field == "price" && a.Price != nil {
+				row = append(row, *a.Price)
+			} else {
+				row = append(row, fieldText(mapping, &a, col.Field))
+			}
+		}
+		cells = append(cells, row)
+	}
+
+	// 审计留痕：谁 / 何时 / 哪个模板 / 什么过滤条件 / 导出几行（财务合规，与 JSON 端点同语义）
+	job := &domain.ExportJob{
+		JobID: newID("job"), MappingID: req.MappingID, Actor: actorOf(c),
+		Filters: map[string]any{
+			"status": req.Status, "dept": req.Dept,
+			"buy_from": req.BuyFrom, "buy_to": req.BuyTo, "keyword": req.Keyword,
+		},
+		RowCount: int64(len(cells)),
+	}
+	if err := d.Store.ExportJobs().Create(ctx, job); err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+
+	buf, _, err := xlsxgen.BuildWorkbookBytes(
+		xlsxgen.SanitizeSheetName(mapping.Name), mapping.Name,
+		mapping.Def.FixedRows, cols, header, cells,
+	)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "生成 XLSX 失败: " + err.Error()})
+		return
+	}
+
+	c.Header("X-Job-Id", job.JobID)
+	c.Header("X-Row-Count", strconv.Itoa(len(cells)))
+	c.Header("Content-Disposition", `attachment; filename="mutag_export.xlsx"`)
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buf)
 }
 
 // exportRowOf 资产 → 模板行（日期/金额/状态格式转换全部收敛在此——纪律 7）。

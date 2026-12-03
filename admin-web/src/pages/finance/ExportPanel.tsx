@@ -3,14 +3,13 @@ import { App, Button, Card, DatePicker, Input, Select, Space, Table, Tag, Typogr
 import { DownloadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import type { Dayjs } from "dayjs";
-import * as XLSX from "xlsx";
-import { api, post } from "../../api/client";
-import type { ExportJob, ExportResult, FinMapping } from "../../types";
+import { api, getToken } from "../../api/client";
+import type { ExportJob, FinMapping } from "../../types";
 import { STATUS_TEXT } from "../../types";
 
 const STATUS_OPTIONS = Object.entries(STATUS_TEXT).map(([value, label]) => ({ value, label }));
 
-// 财务导出面板：过滤条件 → 模板映射输出行 → SheetJS 生成 XLSX 下载；后端留审计
+// 财务导出面板：过滤条件 → 模板映射 → 服务端生成带格式 XLSX 文件流下载；后端留审计
 export default function ExportPanel({ mappings }: { mappings: FinMapping[] }) {
   const { message } = App.useApp();
   const [mappingID, setMappingID] = useState("");
@@ -45,28 +44,40 @@ export default function ExportPanel({ mappings }: { mappings: FinMapping[] }) {
     }
     setExporting(true);
     try {
-      const res = await post<ExportResult>("/fin/export", {
-        mapping_id: mappingID,
-        status,
-        dept,
-        keyword,
-        buy_from: range?.[0] ? range[0].format("YYYY-MM-DD") : "",
-        buy_to: range?.[1] ? range[1].format("YYYY-MM-DD") : ""
+      // 服务端生成带格式 XLSX（冻结表头/标题区/金额数值型），文件流下载；
+      // api() 封装是 JSON 语义，文件流单独 fetch。
+      const res = await fetch("/api/admin/fin/export/file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({
+          mapping_id: mappingID,
+          status,
+          dept,
+          keyword,
+          buy_from: range?.[0] ? range[0].format("YYYY-MM-DD") : "",
+          buy_to: range?.[1] ? range[1].format("YYYY-MM-DD") : ""
+        })
       });
-      if (res.row_count === 0) {
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `导出失败（${res.status}）`);
+      }
+      const rowCount = Number(res.headers.get("X-Row-Count") || "0");
+      const jobId = res.headers.get("X-Job-Id") || "";
+      if (rowCount === 0) {
         message.warning("过滤条件下无资产，未生成文件");
         void reloadJobs();
         return;
       }
-      // 拼表：表头附加行 → 列名行 → 数据行
-      const header = res.columns.map((c) => c.name);
-      const aoa: string[][] = [...(res.fixed_rows || []), header, ...res.rows];
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "资产导出");
+      const blob = await res.blob();
       const fname = `MuTag导出_${mapping.name}_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      XLSX.writeFile(wb, fname);
-      message.success(`已导出 ${res.row_count} 行（审计单号 ${res.job_id}）`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      a.click();
+      URL.revokeObjectURL(url);
+      message.success(`已导出 ${rowCount} 行（审计单号 ${jobId}）`);
       void reloadJobs();
     } catch (e) {
       message.error((e as Error).message);
@@ -132,7 +143,7 @@ export default function ExportPanel({ mappings }: { mappings: FinMapping[] }) {
         />
       </Card>
       <Typography.Text type="secondary">
-        <Tag>说明</Tag> XLSX 在浏览器端生成下载；每次导出在后端留存操作人与过滤条件审计单。
+        <Tag>说明</Tag> XLSX 由服务端生成（冻结表头 / 标题区 / 金额数值型），浏览器直接下载；每次导出在后端留存操作人与过滤条件审计单。
       </Typography.Text>
     </Space>
   );

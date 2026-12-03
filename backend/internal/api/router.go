@@ -135,6 +135,7 @@ func NewRouter(d Deps) *gin.Engine {
 			fin.GET("/mappings", d.listMappings)
 			fin.PUT("/mappings/:mappingID", d.updateMapping)
 			fin.POST("/export", d.exportRows)
+			fin.POST("/export/file", d.exportFile)
 			fin.GET("/export/jobs", d.listExportJobs)
 			fin.POST("/import/preview", d.importPreview)
 			fin.GET("/import/batches", d.listBatches)

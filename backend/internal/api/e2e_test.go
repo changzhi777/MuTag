@@ -5,6 +5,7 @@ package api
 // 背景：本机沙箱禁本地端口绑定，httptest.Server 起不来，故不经网络直接调 router。
 
 import (
+	"bytes"
 	"strconv"
 	"context"
 	"database/sql"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
 
 	"mutag/backend/internal/cache"
 	"mutag/backend/internal/db"
@@ -402,6 +404,56 @@ func TestE2EFinanceChain(t *testing.T) {
 		w2 := gr.do(t, http.MethodGet, "/api/admin/fin/export/jobs", "")
 		if !strings.Contains(w2.Body.String(), body.JobID) {
 			t.Fatalf("导出未留痕: %s", w2.Body.String())
+		}
+	})
+
+	t.Run("文件流导出带格式", func(t *testing.T) {
+		w := gr.do(t, http.MethodPost, "/api/admin/fin/export/file", `{"mapping_id":"yonyou_u8","dept":"D01"}`)
+		if w.Code != http.StatusOK {
+			t.Fatalf("code=%d body=%s", w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "spreadsheetml") {
+			t.Fatalf("content-type=%s", ct)
+		}
+		if rc := w.Header().Get("X-Row-Count"); rc != "1" {
+			t.Fatalf("X-Row-Count=%s, want 1", rc)
+		}
+		jobID := w.Header().Get("X-Job-Id")
+		if jobID == "" {
+			t.Fatal("缺 X-Job-Id 审计单号")
+		}
+		// excelize 读回：标题区 + 附加行 + 表头行号 + 金额数值型
+		f, err := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+		if err != nil {
+			t.Fatalf("xlsx 读回失败: %v", err)
+		}
+		defer func() { _ = f.Close() }()
+		sheet := "用友 U8 固定资产卡片"
+		found := false
+		for _, name := range f.GetSheetMap() {
+			if name == sheet {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("sheet 缺失: %v", f.GetSheetMap())
+		}
+		if v, _ := f.GetCellValue(sheet, "A1"); v != sheet {
+			t.Fatalf("标题=%q", v)
+		}
+		if v, _ := f.GetCellValue(sheet, "A2"); v != "单位名称：" {
+			t.Fatalf("fixed row=%q", v)
+		}
+		if v, _ := f.GetCellValue(sheet, "G3"); v != "原值" {
+			t.Fatalf("表头 G3=%q, want 原值", v)
+		}
+		if v, _ := f.GetCellValue(sheet, "G4"); v != "990.50" {
+			t.Fatalf("金额 G4=%q, want 990.50（数值型两位小数）", v)
+		}
+		// 文件导出同样留审计痕
+		w2 := gr.do(t, http.MethodGet, "/api/admin/fin/export/jobs", "")
+		if !strings.Contains(w2.Body.String(), jobID) {
+			t.Fatalf("文件导出未留痕")
 		}
 	})
 
