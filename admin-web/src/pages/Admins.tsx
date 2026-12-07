@@ -1,6 +1,6 @@
-// 管理员管理页（0007）：账号列表 / 新增 / 改密码与显示名 / 删除（不能删自己）。
+// 管理员管理页（0007 多管理员 + 0009 首登强制设密）：账号列表 / 新增 / 改密码与显示名 / 删除（不能删自己）。
 import { useCallback, useEffect, useState } from "react";
-import { App, Button, Form, Input, Modal, Space, Table } from "antd";
+import { App, Button, Checkbox, Form, Input, Modal, Space, Table, Tag } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { api, del, post, put } from "../api/client";
@@ -10,6 +10,7 @@ interface AdminItem {
   username: string;
   display_name: string;
   created_at: string;
+  must_set_password?: boolean;
 }
 
 export default function Admins() {
@@ -54,6 +55,12 @@ export default function Admins() {
   const columns: ColumnsType<AdminItem> = [
     { title: "账号", dataIndex: "username", width: 140, render: (v: string) => <code>{v}</code> },
     { title: "姓名/显示名", dataIndex: "display_name" },
+    {
+      title: "状态", dataIndex: "must_set_password", width: 120,
+      render: (v: boolean | undefined) => v
+        ? <Tag color="orange">首登须设密</Tag>
+        : <Tag color="green">正常</Tag>
+    },
     { title: "创建时间", dataIndex: "created_at", width: 180, render: (v: string) => v?.slice(0, 19).replace("T", " ") || "-" },
     {
       title: "操作", width: 160,
@@ -92,7 +99,7 @@ export default function Admins() {
         <AdminForm
           onSubmit={async (draft) => {
             await post("/admins", draft);
-            message.success("管理员已创建");
+            message.success(draft.must_set_password ? "已创建（临时密码，首次登录须自设密码）" : "管理员已创建");
             setCreating(false);
             void load();
           }}
@@ -126,18 +133,23 @@ export default function Admins() {
 function AdminForm(props: {
   initial?: AdminItem;
   submitText?: string;
-  onSubmit: (draft: { username: string; password: string; display_name: string }) => Promise<void>;
+  onSubmit: (draft: { username: string; password: string; display_name: string; must_set_password?: boolean }) => Promise<void>;
 }) {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
+  const [mustSet, setMustSet] = useState(false);
   const isEdit = props.initial != null;
 
-  const onFinish = async (values: { username: string; password: string; display_name: string }) => {
+  const onFinish = async (values: { username: string; password: string; display_name: string; must_set_password?: boolean }) => {
     setLoading(true);
     try {
-      await props.onSubmit(values);
+      const payload = isEdit
+        ? { username: values.username, password: values.password, display_name: values.display_name }
+        : { ...values, must_set_password: mustSet };
+      await props.onSubmit(payload);
       form.resetFields();
+      setMustSet(false);
     } catch (e) {
       message.error((e as Error).message);
     } finally {
@@ -157,7 +169,7 @@ function AdminForm(props: {
       </Form.Item>
       <Form.Item
         name="password"
-        label={isEdit ? "新密码（留空=不改）" : "密码"}
+        label={isEdit ? "新密码（留空=不改）" : mustSet ? "临时密码（对方首登须自设新密码）" : "密码"}
         rules={isEdit ? [] : [{ required: true, message: "请输入密码" }]}
       >
         <Input.Password placeholder="至少 6 位" />
@@ -165,6 +177,13 @@ function AdminForm(props: {
       <Form.Item name="display_name" label="姓名/显示名">
         <Input placeholder="如 张晨（履历入库显示用）" />
       </Form.Item>
+      {!isEdit && (
+        <Form.Item style={{ marginBottom: 16 }}>
+          <Checkbox checked={mustSet} onChange={(e) => setMustSet(e.target.checked)}>
+            首次登录须自设密码（临时密码仅用于首登验证）
+          </Checkbox>
+        </Form.Item>
+      )}
       <Button type="primary" htmlType="submit" block loading={loading}>
         {props.submitText || "创建"}
       </Button>

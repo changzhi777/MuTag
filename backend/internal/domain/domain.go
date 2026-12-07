@@ -87,6 +87,8 @@ type Admin struct {
 	PasswordHash string    `json:"-"`
 	DisplayName  string    `json:"display_name"`
 	CreatedAt    time.Time `json:"created_at"`
+	// 0009 首登强制设密：true=以临时密码登录后须自设密码（设密成功清零）
+	MustSetPassword bool `json:"must_set_password"`
 }
 
 // EventType 履历类型。

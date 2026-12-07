@@ -126,8 +126,13 @@ func adminLogin(password string, store *repo.Store) gin.HandlerFunc {
 			if admin.DisplayName != "" {
 				name = admin.DisplayName
 			}
-			// token 塞 username（稳定身份标识，删除保护用）；显示名走响应字段与 adminAuth 反查
-			c.JSON(200, gin.H{"token": issueToken(key, admin.Username, time.Now()), "display_name": name})
+			// token 塞 username（稳定身份标识，删除保护用）；显示名走响应字段与 adminAuth 反查；
+			// must_set_password=true 时前端强制进入设密页（0009 首登强制设密）
+			c.JSON(200, gin.H{
+				"token":             issueToken(key, admin.Username, time.Now()),
+				"display_name":      name,
+				"must_set_password": admin.MustSetPassword,
+			})
 			return
 		}
 		// 单密码轨（兼容形态）
@@ -164,6 +169,39 @@ func hashPassword(pw string) (string, error) {
 	h.Write(salt)
 	h.Write([]byte(pw))
 	return "sha256$" + hex.EncodeToString(salt) + "$" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// setOwnPassword POST /api/admin/auth/set-password —— 当前登录管理员自助设密（0009 首登强制设密）。
+// 用临时密码登录拿到 token 后调此端点设新密码，成功同时清 must_set_password 标记。
+func (d Deps) setOwnPassword(c *gin.Context) {
+	var req struct {
+		NewPassword string `json:"new_password"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	if len(req.NewPassword) < 6 {
+		c.JSON(400, gin.H{"error": "密码≥6位"})
+		return
+	}
+	actorID, _ := c.Get("actor_id")
+	id, ok := actorID.(int64)
+	if !ok || id <= 0 {
+		c.JSON(400, gin.H{"error": "单密码形态无自助账号，请在管理员页操作"})
+		return
+	}
+	hash, err := hashPassword(req.NewPassword)
+	if err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	if _, err := d.Store.DB.ExecContext(c.Request.Context(),
+		`UPDATE admins SET password_hash=?, must_set_password=FALSE WHERE id=?`, hash, id); err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"ok": true})
 }
 
 // checkPasswordHash 校验明文密码与存储哈希。

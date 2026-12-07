@@ -12,7 +12,7 @@ import (
 // listAdmins GET /api/admin/admins。
 func (d Deps) listAdmins(c *gin.Context) {
 	items, err := d.Store.DB.QueryContext(c.Request.Context(),
-		`SELECT id, username, display_name, created_at FROM admins ORDER BY id`)
+		`SELECT id, username, display_name, created_at, must_set_password FROM admins ORDER BY id`)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
@@ -23,12 +23,14 @@ func (d Deps) listAdmins(c *gin.Context) {
 	for items.Next() {
 		var id int64
 		var username, displayName, createdAt string
-		if err := items.Scan(&id, &username, &displayName, &createdAt); err != nil {
+		var mustSet bool
+		if err := items.Scan(&id, &username, &displayName, &createdAt, &mustSet); err != nil {
 			c.JSON(500, gin.H{"error": err.Error()})
 			return
 		}
 		list = append(list, gin.H{
-			"id": id, "username": username, "display_name": displayName, "created_at": createdAt,
+			"id": id, "username": username, "display_name": displayName,
+			"created_at": createdAt, "must_set_password": mustSet,
 		})
 	}
 	c.JSON(200, gin.H{"items": list})
@@ -36,9 +38,10 @@ func (d Deps) listAdmins(c *gin.Context) {
 
 // adminNewReq 新增/编辑请求。
 type adminNewReq struct {
-	Username    string `json:"username"`
-	Password    string `json:"password"`
-	DisplayName string `json:"display_name"`
+	Username        string `json:"username"`
+	Password        string `json:"password"`
+	DisplayName     string `json:"display_name"`
+	MustSetPassword bool   `json:"must_set_password"` // 0009：true=临时密码，首次登录须自设
 }
 
 // createAdmin POST /api/admin/admins —— 新增管理员（账号唯一 + 密码哈希入库）。
@@ -63,6 +66,7 @@ func (d Deps) createAdmin(c *gin.Context) {
 	}
 	id, err := d.Store.Admins().Create(c.Request.Context(), &domain.Admin{
 		Username: req.Username, PasswordHash: hash, DisplayName: display,
+		MustSetPassword: req.MustSetPassword,
 	})
 	if err != nil {
 		c.JSON(400, gin.H{"error": "账号可能已存在：" + err.Error()})

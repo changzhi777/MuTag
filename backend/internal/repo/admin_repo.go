@@ -22,8 +22,8 @@ func (r *AdminRepo) GetByUsername(ctx context.Context, username string) (*domain
 	var displayName sql.NullString
 	var createdAt sql.NullString
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, display_name, created_at FROM admins WHERE username=?`,
-		username).Scan(&a.ID, &a.Username, &a.PasswordHash, &displayName, &createdAt)
+		`SELECT id, username, password_hash, display_name, created_at, must_set_password FROM admins WHERE username=?`,
+		username).Scan(&a.ID, &a.Username, &a.PasswordHash, &displayName, &createdAt, &a.MustSetPassword)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrAdminNotFound
@@ -41,9 +41,9 @@ func (r *AdminRepo) GetByUsername(ctx context.Context, username string) (*domain
 func (r *AdminRepo) Create(ctx context.Context, a *domain.Admin) (int64, error) {
 	var id int64
 	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO admins (username, password_hash, display_name, created_at)
-		 VALUES (?, ?, ?, ?) RETURNING id`,
-		a.Username, a.PasswordHash, displayNamePtr(a.DisplayName), nowText()).Scan(&id)
+		`INSERT INTO admins (username, password_hash, display_name, created_at, must_set_password)
+		 VALUES (?, ?, ?, ?, ?) RETURNING id`,
+		a.Username, a.PasswordHash, displayNamePtr(a.DisplayName), nowText(), a.MustSetPassword).Scan(&id)
 	return id, err
 }
 

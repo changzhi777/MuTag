@@ -139,6 +139,23 @@ func (gr *ginRouter) do(t *testing.T, method, path, body string) *httptest.Respo
 	return w
 }
 
+// doH 同 do 但带 Authorization header（管理员鉴权接口用）。
+func (gr *ginRouter) doH(t *testing.T, method, path, bearer, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	var reader *strings.Reader
+	if body == "" {
+		reader = strings.NewReader("")
+	} else {
+		reader = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, reader)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", bearer)
+	w := httptest.NewRecorder()
+	gr.r.ServeHTTP(w, req)
+	return w
+}
+
 func TestE2EFullChain(t *testing.T) {
 	gr := newTestRouter(t)
 
@@ -393,6 +410,74 @@ func TestE2EAssetsExport(t *testing.T) {
 	}
 	if v, _ := rf3.GetCellValue("资产台账", "B3"); v != "MT-2026-000001" {
 		t.Fatalf("B3 = %q", v)
+	}
+}
+
+// TestE2EAdminMustSetPassword 0009 首登强制设密：临时密码建号 → 登录带标记 → 自助设密 → 旧密码失效/新密码无标记。
+func TestE2EAdminMustSetPassword(t *testing.T) {
+	gr := newTestRouterWithPassword(t, "test-admin-password")
+
+	// 管理员登录（单密码形态）
+	w := gr.do(t, http.MethodPost, "/api/admin/login", `{"username":"","password":"test-admin-password"}`)
+	var login struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &login); err != nil || login.Token == "" {
+		t.Fatalf("管理员登录失败: %d %s", w.Code, w.Body.String())
+	}
+	adminToken := func() string { return "Bearer " + login.Token }
+
+	// 创建 szy：临时密码 + must_set_password 标记
+	w = gr.doH(t, http.MethodPost, "/api/admin/admins", adminToken(),
+		`{"username":"szy","password":"temp-123456","display_name":"试运营","must_set_password":true}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("创建 szy 失败: %d %s", w.Code, w.Body.String())
+	}
+	// 临时密码登录 → 响应带 must_set_password=true
+	w = gr.do(t, http.MethodPost, "/api/admin/login", `{"username":"szy","password":"temp-123456"}`)
+	var szyLogin struct {
+		Token           string `json:"token"`
+		MustSetPassword bool   `json:"must_set_password"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &szyLogin); err != nil || szyLogin.Token == "" || !szyLogin.MustSetPassword {
+		t.Fatalf("临时密码登录应带标记: %d %s", w.Code, w.Body.String())
+	}
+	// 自助设密（弱密码 400）
+	if w := gr.doH(t, http.MethodPost, "/api/admin/auth/set-password", "Bearer "+szyLogin.Token, `{"new_password":"123"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("弱密码应 400: %d %s", w.Code, w.Body.String())
+	}
+	// 正常设密
+	if w := gr.doH(t, http.MethodPost, "/api/admin/auth/set-password", "Bearer "+szyLogin.Token, `{"new_password":"newpass-789"}`); w.Code != http.StatusOK {
+		t.Fatalf("设密失败: %d %s", w.Code, w.Body.String())
+	}
+	// 旧临时密码失效
+	if w := gr.do(t, http.MethodPost, "/api/admin/login", `{"username":"szy","password":"temp-123456"}`); w.Code != http.StatusUnauthorized {
+		t.Fatalf("旧临时密码应失效: %d", w.Code)
+	}
+	// 新密码登录：无标记
+	w = gr.do(t, http.MethodPost, "/api/admin/login", `{"username":"szy","password":"newpass-789"}`)
+	var again struct {
+		Token           string `json:"token"`
+		MustSetPassword bool   `json:"must_set_password"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &again); err != nil || again.Token == "" || again.MustSetPassword {
+		t.Fatalf("新密码登录应无标记: %d %s", w.Code, w.Body.String())
+	}
+	// 管理员列表应含 szy 且标记已清零
+	w = gr.doH(t, http.MethodGet, "/api/admin/admins", adminToken(), "")
+	var list struct {
+		Items []struct {
+			Username        string `json:"username"`
+			MustSetPassword bool   `json:"must_set_password"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatalf("列表解析失败: %s", w.Body.String())
+	}
+	for _, a := range list.Items {
+		if a.Username == "szy" && a.MustSetPassword {
+			t.Fatal("szy 标记应已清零")
+		}
 	}
 }
 

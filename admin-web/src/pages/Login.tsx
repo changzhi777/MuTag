@@ -12,13 +12,16 @@ export default function Login() {
     setLoading(true);
     try {
       // 双轨：填了账号走多管理员校验，留空走单管理密码（兼容形态）
-      const res = await post<{ token: string; open?: boolean; display_name?: string }>("/login", {
+      const res = await post<{ token: string; open?: boolean; display_name?: string; must_set_password?: boolean }>("/login", {
         username: username?.trim() || "",
         password
       });
       setToken(res.token);
       if (res.display_name) sessionStorage.setItem("mutag_admin_name", res.display_name);
       if (res.open) sessionStorage.setItem("mutag_auth_open", "1");
+      // 0009 首登强制设密：临时密码登录成功但标记在，进后台前须自设密码
+      if (res.must_set_password) sessionStorage.setItem("mutag_must_set_password", "1");
+      else sessionStorage.removeItem("mutag_must_set_password");
       nav("/");
     } catch (e) {
       message.error((e as Error).message);

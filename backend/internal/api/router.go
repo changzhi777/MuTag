@@ -130,6 +130,7 @@ func NewRouter(d Deps) *gin.Engine {
 
 		authed.GET("/stats", d.stats)
 		authed.GET("/stats/report.xlsx", d.statsReport)
+		authed.POST("/auth/set-password", d.setOwnPassword)
 
 		// M4 财务对接：模板 / 导出审计 / 导入预览确认回滚
 		fin := authed.Group("/fin")

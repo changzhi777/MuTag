@@ -8,6 +8,7 @@ import {
 } from "@ant-design/icons";
 import { clearToken, getToken } from "./api/client";
 import Login from "./pages/Login";
+import SetPassword from "./pages/SetPassword";
 import Assets from "./pages/Assets";
 import Codes from "./pages/Codes";
 import Dashboard from "./pages/Dashboard";
@@ -152,6 +153,8 @@ function RequireAuth() {
   // 后端未启用鉴权（open 形态）时 token 为空也放行；已启用则必须有 token
   const open = sessionStorage.getItem("mutag_auth_open") === "1";
   if (!getToken() && !open) return <Navigate to="/login" replace />;
+  // 0009 首登强制设密：临时密码登录后标记在 → 无论访问什么都渲染设密页，设完才放行
+  if (sessionStorage.getItem("mutag_must_set_password") === "1") return <SetPassword />;
   return <Shell />;
 }
 
