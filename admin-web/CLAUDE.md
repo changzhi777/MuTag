@@ -14,6 +14,7 @@
 | 2026-11-16 | — | V1.2 M3 提前落地（登录/台账 CRUD/码管理/批量导入/统计，React+AntD 选型钉死，产物 embed 进 Go 二进制）→ V1.3 码版面打印 → V1.4 财务对接三 Tab（模板/导出审计/导入两段式）→ V1.7 表格编辑页（react-data-grid 选型深挖） |
 | 2026-11-17 | — | V1.11 打印工场重构（qr-code-styling 全量美化 + 4 标签规格 + 批量 zip）→ V1.12 BASE_URL 收敛（服务端 config 下发）→ V1.15 **P0** 静态 message 根治（43 处换 App.useApp() + build.sh 防回归闸门）+ **P1** ImportPage 预检三态 UI + date.ts 序列号 UTC 数学 + **P2** CleanupPage 三步流 |
 | 2026-11-18 | V1.0 | 🆕 本模块 CLAUDE.md 首建（init-architect V1.16）：页面/路由/依赖/闸门全景入档；qr-logo（PrintPage 默认 logoOn+/logo.png）登记为待办未实施 |
+| 2026-12-08 | V1.21 | **0010 项目管理前端**：「项目管理」菜单组四页（看板 /pm/dashboard：KPI×8+recharts 环形/柱状/趋势+预警清单+历史快照回看；台账 /pm/projects：两层筛选+红黄绿派生列+编辑抽屉（调预算强制依据）+字典设置+导入弹窗与批次历史+导出 Dropdown；详情 /pm/projects/:id：三 Tab 里程碑/费用/变更记录 Timeline；甘特 /pm/timeline：vis-timeline 四色计划条+完成点+今日线，点击按权限开编辑抽屉）+ 工作台项目全景区块 + 管理员角色列 + MeProvider（/api/admin/me 按路由+token 重取）+ PM 类型/标签/格式化 types/pm.ts；PM 页面全部懒加载（recharts/vis-timeline 各自 chunk，主包 +3KB） |
 | 2026-12-08 | — | **工具箱「去水印」页（/watermark，规划 `.claude/plan/toolbox-watermark.md`）**：第七导航分组（分组 `ScissorOutlined`——**`ToolboxOutlined` 不存在于 @ant-design/icons v6**，页面 `HighlightOutlined`）；Tabs 双面板：图片（自绘 **RectEditor** canvas 拖多框：归一化坐标 + devicePixelRatio + 四角手柄/拖拽/Delete·Escape，`createImageBitmap` EXIF 归一并统一转 PNG）→ 同步调后端二进制直返前后对比；视频（单框字幕带 → 异步任务 3s 轮询阶段/耗时/日志尾/MPS Tag → 取消/下载）；client.ts 增 `apiForm`/`apiFormBlob`（按 Content-Type 区分成品与错误）/`apiDownload`（token 不进 URL）；工具缺失 Alert+禁用不白屏 |
 
 ---

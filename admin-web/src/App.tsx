@@ -4,9 +4,11 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import {
   AppstoreOutlined, ClearOutlined, DashboardOutlined, EditOutlined, HighlightOutlined, LogoutOutlined,
   MenuOutlined, MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, ScissorOutlined, SettingOutlined,
-  SwapOutlined, TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined
+  SwapOutlined, TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined,
+  ProjectOutlined, AccountBookOutlined, NodeIndexOutlined
 } from "@ant-design/icons";
 import { clearToken, getToken } from "./api/client";
+import { useMe } from "./api/me";
 import Login from "./pages/Login";
 import SetPassword from "./pages/SetPassword";
 import Assets from "./pages/Assets";
@@ -19,52 +21,77 @@ import CleanupPage from "./pages/CleanupPage";
 import Admins from "./pages/Admins";
 import WatermarkPage from "./pages/WatermarkPage";
 
-// GridEdit 用 Univer（全家桶体量大），路由级懒加载：仅访问 /grid 时拉 univer chunk
+// GridEdit 用 Univer（全家桶体量大），项目管理三页带 recharts——都是路由级懒加载，主包不增长
 const GridEdit = lazy(() => import("./pages/GridEdit"));
+const PmDashboard = lazy(() => import("./pages/pm/Dashboard"));
+const PmProjects = lazy(() => import("./pages/pm/Projects"));
+const PmProjectDetail = lazy(() => import("./pages/pm/ProjectDetail"));
+const PmExpenses = lazy(() => import("./pages/pm/Expenses"));
+const PmTimeline = lazy(() => import("./pages/pm/Timeline"));
+
+const PM_FALLBACK = (
+  <div style={{ padding: 40, textAlign: "center" }}>
+    <Spin size="large" />
+  </div>
+);
 
 const { Sider, Content, Header } = Layout;
 
-// 功能域分组导航（ui-relayout 方案）：submenu 只改菜单形态不改路由，
-// codes/print/import/grid/finance/cleanup/admins 七条路径原样保留。
-// 位置管理/报表导出/盘点核对为四期槽位，一期不画空菜单。
-const MENU_ITEMS = [
-  { key: "dashboard", icon: <DashboardOutlined />, label: "工作台" },
-  {
-    key: "grp-assets", icon: <AppstoreOutlined />, label: "资产管理",
-    children: [
-      { key: "assets", icon: <TableOutlined />, label: "资产台账" },
-      { key: "grid", icon: <EditOutlined />, label: "表格编辑" }
-    ]
-  },
-  {
-    key: "grp-codes", icon: <QrcodeOutlined />, label: "活码中心",
-    children: [
-      { key: "codes", icon: <TagOutlined />, label: "码管理" },
-      { key: "print", icon: <PrinterOutlined />, label: "打印工场" }
-    ]
-  },
-  {
-    key: "grp-data", icon: <SwapOutlined />, label: "数据进出",
-    children: [
-      { key: "import", icon: <UploadOutlined />, label: "批量导入" },
-      { key: "finance", icon: <MoneyCollectOutlined />, label: "财务对接" }
-    ]
-  },
-  {
-    key: "grp-maint", icon: <ToolOutlined />, label: "数据维护",
-    children: [{ key: "cleanup", icon: <ClearOutlined />, label: "重复清理" }]
-  },
-  {
-    // 工具箱（规划 .claude/plan/toolbox-watermark.md）：本机外接工具容器，未装工具环境呈不可用态
-    // 图标：@ant-design/icons v6 无 ToolboxOutlined（风险 7.14 实锤）→ fallback 剪刀
-    key: "grp-tools", icon: <ScissorOutlined />, label: "工具箱",
-    children: [{ key: "watermark", icon: <HighlightOutlined />, label: "去水印" }]
-  },
-  {
-    key: "grp-sys", icon: <SettingOutlined />, label: "系统",
-    children: [{ key: "admins", icon: <TeamOutlined />, label: "管理员" }]
+// 功能域分组导航（ui-relayout 方案）：submenu 只改菜单形态不改路由。
+// 0010 项目管理组：看板/台账/费用全员可见（viewer 只读），甘特（/pm/timeline）Phase 4 接入；
+// 系统组仅项目管理员可见（账号管理后端已限定管理员）。
+// 工具箱组（规划 .claude/plan/toolbox-watermark.md）：本机外接工具容器，未装工具环境呈不可用态；
+// 图标：@ant-design/icons v6 无 ToolboxOutlined（风险 7.14 实锤）→ fallback 剪刀。
+function menuItemsFor(role: string) {
+  const base = [
+    { key: "dashboard", icon: <DashboardOutlined />, label: "工作台" },
+    {
+      key: "grp-pm", icon: <ProjectOutlined />, label: "项目管理",
+      children: [
+        { key: "pm/dashboard", icon: <DashboardOutlined />, label: "项目看板" },
+        { key: "pm/projects", icon: <TableOutlined />, label: "项目台账" },
+        { key: "pm/expenses", icon: <AccountBookOutlined />, label: "费用明细" },
+        { key: "pm/timeline", icon: <NodeIndexOutlined />, label: "里程碑甘特" }
+      ]
+    },
+    {
+      key: "grp-assets", icon: <AppstoreOutlined />, label: "资产管理",
+      children: [
+        { key: "assets", icon: <TableOutlined />, label: "资产台账" },
+        { key: "grid", icon: <EditOutlined />, label: "表格编辑" }
+      ]
+    },
+    {
+      key: "grp-codes", icon: <QrcodeOutlined />, label: "活码中心",
+      children: [
+        { key: "codes", icon: <TagOutlined />, label: "码管理" },
+        { key: "print", icon: <PrinterOutlined />, label: "打印工场" }
+      ]
+    },
+    {
+      key: "grp-data", icon: <SwapOutlined />, label: "数据进出",
+      children: [
+        { key: "import", icon: <UploadOutlined />, label: "批量导入" },
+        { key: "finance", icon: <MoneyCollectOutlined />, label: "财务对接" }
+      ]
+    },
+    {
+      key: "grp-maint", icon: <ToolOutlined />, label: "数据维护",
+      children: [{ key: "cleanup", icon: <ClearOutlined />, label: "重复清理" }]
+    },
+    {
+      key: "grp-tools", icon: <ScissorOutlined />, label: "工具箱",
+      children: [{ key: "watermark", icon: <HighlightOutlined />, label: "去水印" }]
+    }
+  ];
+  if (role === "admin") {
+    base.push({
+      key: "grp-sys", icon: <SettingOutlined />, label: "系统",
+      children: [{ key: "admins", icon: <TeamOutlined />, label: "管理员" }]
+    });
   }
-];
+  return base;
+}
 
 // 当前路径 → 菜单叶子 key（"/" 即工作台；台账正式路径 /assets）
 function leafKeyOf(pathname: string): string {
@@ -72,11 +99,12 @@ function leafKeyOf(pathname: string): string {
   return pathname.slice(1);
 }
 
-// 当前路径 → Header 标题（菜单树里找叶子 label，找不到给空）
+// 当前路径 → Header 标题（菜单树里找叶子 label；项目详情 / 菜单外路径给专名）
 function pageTitleOf(pathname: string): string {
   const key = leafKeyOf(pathname);
   if (key === "dashboard") return "工作台";
-  for (const grp of MENU_ITEMS) {
+  if (key.startsWith("pm/projects/")) return "项目详情";
+  for (const grp of menuItemsFor("admin")) {
     const leaf = grp.children?.find((c) => c.key === key);
     if (leaf) return leaf.label;
   }
@@ -87,9 +115,11 @@ function Shell() {
   const nav = useNavigate();
   const loc = useLocation();
   const screens = Grid.useBreakpoint();
+  const me = useMe();
   const [collapsed, setCollapsed] = useState(false);
   const selected = [leafKeyOf(loc.pathname)];
-  const adminName = sessionStorage.getItem("mutag_admin_name") || "管理员";
+  const menuItems = menuItemsFor(me.pm_role);
+  const adminName = me.display_name || "管理员";
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -114,9 +144,9 @@ function Shell() {
         <Menu
           mode="inline"
           selectedKeys={selected}
-          defaultOpenKeys={["grp-assets"]}
+          defaultOpenKeys={["grp-pm", "grp-assets"]}
           onClick={({ key }) => nav(key === "dashboard" ? "/" : `/${key}`)}
-          items={MENU_ITEMS}
+          items={menuItems}
         />
         <div style={{ color: "#cbd5e1", padding: "12px 24px", fontSize: 12, position: "absolute", bottom: 16 }}>
           {__APP_VERSION__}
@@ -171,12 +201,18 @@ export default function App() {
   }, []);
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route element={<RequireAuth />}>
+        <Route path="/login" element={<Login />} />
+        <Route element={<RequireAuth />}>
         {/* "/" = 工作台 Dashboard；台账正式路径 /assets（旧 /stats 书签重定向工作台） */}
         <Route path="/" element={<Dashboard />} />
         <Route path="/assets" element={<Assets />} />
         <Route path="/stats" element={<Navigate to="/" replace />} />
+        {/* 0010 项目管理：路由级懒加载（recharts 只在看板 chunk） */}
+        <Route path="/pm/dashboard" element={<Suspense fallback={PM_FALLBACK}><PmDashboard /></Suspense>} />
+        <Route path="/pm/projects" element={<Suspense fallback={PM_FALLBACK}><PmProjects /></Suspense>} />
+        <Route path="/pm/projects/:id" element={<Suspense fallback={PM_FALLBACK}><PmProjectDetail /></Suspense>} />
+        <Route path="/pm/expenses" element={<Suspense fallback={PM_FALLBACK}><PmExpenses /></Suspense>} />
+        <Route path="/pm/timeline" element={<Suspense fallback={PM_FALLBACK}><PmTimeline /></Suspense>} />
         <Route path="/codes" element={<Codes />} />
         <Route path="/print" element={<PrintPage />} />
         <Route path="/import" element={<ImportPage />} />
@@ -186,7 +222,7 @@ export default function App() {
         <Route path="/watermark" element={<WatermarkPage />} />
         <Route path="/admins" element={<Admins />} />
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

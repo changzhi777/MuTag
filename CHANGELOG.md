@@ -1,3 +1,7 @@
+## V1.0.12 (2026-12-08 14:24 CST)
+
+- 发版：见 git log e49a716..HEAD 与 CLAUDE.md changelog
+
 ## V1.0.11 (2026-12-07 20:51 CST)
 
 - 发版：见 git log ffa66b6..HEAD 与 CLAUDE.md changelog

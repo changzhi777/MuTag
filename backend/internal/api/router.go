@@ -46,10 +46,13 @@ func rateLimit(l *cache.Limiter) gin.HandlerFunc {
 
 // NewRouter 注册全部路由。
 func NewRouter(d Deps) *gin.Engine {
-	// 内置财务模板幂等播种（生产启动 / e2e 建路由均触发，保证模板可用）
+	// 内置财务模板 / 项目字典幂等播种（生产启动 / e2e 建路由均触发，保证模板与字典选项可用）
 	if d.DB != nil && d.Store != nil {
 		if err := repo.EnsureFinDefaults(context.Background(), d.DB); err != nil {
 			log.Printf("seed fin defaults: %v", err)
+		}
+		if err := repo.EnsurePmDictDefaults(context.Background(), d.DB); err != nil {
+			log.Printf("seed pm dict defaults: %v", err)
 		}
 	}
 
@@ -133,6 +136,7 @@ func NewRouter(d Deps) *gin.Engine {
 		authed.GET("/stats", d.stats)
 		authed.GET("/stats/report.xlsx", d.statsReport)
 		authed.POST("/auth/set-password", d.setOwnPassword)
+		authed.GET("/me", adminMe())
 
 		// M4 财务对接：模板 / 导出审计 / 导入预览确认回滚
 		fin := authed.Group("/fin")
@@ -146,6 +150,38 @@ func NewRouter(d Deps) *gin.Engine {
 			fin.GET("/import/batches", d.listBatches)
 			fin.POST("/import/batches/:batchID/confirm", d.confirmBatch)
 			fin.POST("/import/batches/:batchID/rollback", d.rollbackBatch)
+		}
+
+		// 0010 项目管理：全公司可见，按账号项目角色限编辑（权限在各处理器内逐接口校验）
+		pm := authed.Group("/pm")
+		{
+			pm.GET("/dashboard", d.pmDashboard)
+			pm.GET("/alerts", d.pmAlerts)
+			pm.GET("/projects", d.pmProjectList)
+			pm.POST("/projects", d.pmProjectCreate)
+			pm.GET("/projects/:id", d.pmProjectGet)
+			pm.PUT("/projects/:id", d.pmProjectUpdate)
+			pm.GET("/projects/:id/milestones", d.pmMilestoneList)
+			pm.POST("/projects/:id/milestones", d.pmMilestoneCreate)
+			pm.GET("/projects/:id/expenses", d.pmExpenseListByProject)
+			pm.POST("/projects/:id/expenses", d.pmExpenseCreate)
+			pm.GET("/projects/:id/events", d.pmEventList)
+			pm.PUT("/milestones/:id", d.pmMilestoneUpdate)
+			pm.DELETE("/milestones/:id", d.pmMilestoneVoid)
+			pm.GET("/timeline", d.pmTimeline)
+			pm.GET("/export.xlsx", d.pmExportXLSX)
+			pm.POST("/import/preview", d.pmImportPreview)
+			pm.GET("/import/batches", d.pmImportBatches)
+			pm.POST("/import/batches/:batchID/confirm", d.pmImportConfirm)
+			pm.POST("/import/batches/:batchID/rollback", d.pmImportRollback)
+			pm.GET("/expenses", d.pmExpenseList)
+			pm.PUT("/expenses/:id", d.pmExpenseUpdate)
+			pm.DELETE("/expenses/:id", d.pmExpenseVoid)
+			pm.GET("/snapshots", d.pmSnapshotList)
+			pm.POST("/snapshots", d.pmSnapshotCreate)
+			pm.GET("/snapshots/:period", d.pmSnapshotGet)
+			pm.GET("/dicts", d.pmDictList)
+			pm.PUT("/dicts/:type", d.pmDictUpsert)
 		}
 
 		// 工具箱（规划 .claude/plan/toolbox-watermark.md）：工具探测 + 去水印（图片同步 / 视频异步）。

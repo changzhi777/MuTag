@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"mutag/backend/internal/domain"
 	"mutag/backend/internal/repo"
 )
 
@@ -66,7 +67,8 @@ func verifyToken(key []byte, token string) (string, bool) {
 var errNoAuth = errors.New("auth disabled or invalid credentials")
 
 // adminAuth 鉴权中间件：未配置密码时放行（本地开发形态）；通过后 context 注入
-// actor（管理员显示名，履历 Actor 用——单密码形态为 "admin"）与 actor_id（数字 id，删除保护用）。
+// actor（管理员显示名，履历 Actor 用——单密码形态为 "admin"）、actor_id（数字 id，删除保护用）、
+// actor_username 与 actor_role（项目角色，每次请求读库——改角色即时生效）。
 func adminAuth(password string, store *repo.Store) gin.HandlerFunc {
 	key := hmacKey(password)
 	return func(c *gin.Context) {
@@ -81,12 +83,20 @@ func adminAuth(password string, store *repo.Store) gin.HandlerFunc {
 			return
 		}
 		actor, actorID := username, int64(0)
+		role := domain.PmRoleAdmin // 单密码形态（无账号）视为项目模块管理员
 		if username != "" && store != nil {
-			if admin, err := store.Admins().GetByUsername(c.Request.Context(), username); err == nil {
-				if admin.DisplayName != "" {
-					actor = admin.DisplayName
-				}
-				actorID = admin.ID
+			admin, err := store.Admins().GetByUsername(c.Request.Context(), username)
+			if err != nil {
+				// 账号已删除（或账号表读失败）：无状态 token 在有效期内本可验签通过，这里以账号表为准立即拒绝
+				c.AbortWithStatusJSON(401, gin.H{"error": "unauthorized"})
+				return
+			}
+			if admin.DisplayName != "" {
+				actor = admin.DisplayName
+			}
+			actorID = admin.ID
+			if admin.PMRole != "" {
+				role = admin.PMRole
 			}
 		}
 		if actor == "" {
@@ -94,7 +104,26 @@ func adminAuth(password string, store *repo.Store) gin.HandlerFunc {
 		}
 		c.Set("actor", actor)
 		c.Set("actor_id", actorID)
+		c.Set("actor_username", username)
+		c.Set("actor_role", string(role))
 		c.Next()
+	}
+}
+
+// adminMe GET /api/admin/me —— 当前登录账号的显示名与项目角色（前端据此渲染可操作项）。
+// 显示名与履历里的 Actor 同源；免鉴权形态未经 adminAuth，按匿名管理员返回。
+func adminMe() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		username, _ := c.Get("actor_username")
+		role, _ := c.Get("actor_role")
+		u, _ := username.(string)
+		r, _ := role.(string)
+		if r == "" {
+			r = string(domain.PmRoleAdmin)
+		}
+		id, _ := c.Get("actor_id")
+		id64, _ := id.(int64)
+		c.JSON(200, gin.H{"id": id64, "username": u, "display_name": actorOf(c), "pm_role": r})
 	}
 }
 

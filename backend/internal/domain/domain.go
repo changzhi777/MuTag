@@ -55,15 +55,15 @@ type Asset struct {
 	UpdatedAt   time.Time   `json:"updated_at"`
 
 	// 0006 增强：部件层级 / 二级位置 / 定位预留 / 扩展属性
-	ParentTagID  *string  `json:"parent_tag_id"`            // 所属设备 tag_id（NULL=独立资产/设备本体）
-	LocationID   *int64   `json:"location_id"`              // 安装位置（locations 两级树叶子/区域）
-	Qty          int      `json:"qty"`                      // 数量（部件按采购批次各一条，默认 1）
-	Brand        *string  `json:"brand"`                    // 品牌
-	KeeperPhone  *string  `json:"keeper_phone"`             // 保管人电话
-	WarrantyUntil *time.Time `json:"warranty_until"`        // 维保到期日
-	Lat          *float64 `json:"lat"`                      // 最近定位纬度（动态定位预留）
-	Lng          *float64 `json:"lng"`                      // 最近定位经度
-	LocatedAt    *string  `json:"located_at"`               // 最近定位时间
+	ParentTagID   *string    `json:"parent_tag_id"`  // 所属设备 tag_id（NULL=独立资产/设备本体）
+	LocationID    *int64     `json:"location_id"`    // 安装位置（locations 两级树叶子/区域）
+	Qty           int        `json:"qty"`            // 数量（部件按采购批次各一条，默认 1）
+	Brand         *string    `json:"brand"`          // 品牌
+	KeeperPhone   *string    `json:"keeper_phone"`   // 保管人电话
+	WarrantyUntil *time.Time `json:"warranty_until"` // 维保到期日
+	Lat           *float64   `json:"lat"`            // 最近定位纬度（动态定位预留）
+	Lng           *float64   `json:"lng"`            // 最近定位经度
+	LocatedAt     *string    `json:"located_at"`     // 最近定位时间
 
 	// 0008 增强：业务序号（1 起连续唯一，可修改，台账首列/排序/区间筛选）
 	Seq int64 `json:"seq"`
@@ -89,6 +89,8 @@ type Admin struct {
 	CreatedAt    time.Time `json:"created_at"`
 	// 0009 首登强制设密：true=以临时密码登录后须自设密码（设密成功清零）
 	MustSetPassword bool `json:"must_set_password"`
+	// 0010 项目角色（项目模块权限；见 pm.go）
+	PMRole PmRole `json:"pm_role"`
 }
 
 // EventType 履历类型。

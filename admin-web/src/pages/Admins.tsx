@@ -1,9 +1,10 @@
 // 管理员管理页（0007 多管理员 + 0009 首登强制设密）：账号列表 / 新增 / 改密码与显示名 / 删除（不能删自己）。
 import { useCallback, useEffect, useState } from "react";
-import { App, Button, Checkbox, Form, Input, Modal, Space, Table, Tag } from "antd";
+import { App, Button, Checkbox, Form, Input, Modal, Select, Space, Table, Tag } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { api, del, post, put } from "../api/client";
+import { PM_ROLE, type PmRole } from "../types/pm";
 
 interface AdminItem {
   id: number;
@@ -11,6 +12,7 @@ interface AdminItem {
   display_name: string;
   created_at: string;
   must_set_password?: boolean;
+  pm_role?: string;
 }
 
 export default function Admins() {
@@ -56,6 +58,15 @@ export default function Admins() {
     { title: "账号", dataIndex: "username", width: 140, render: (v: string) => <code>{v}</code> },
     { title: "姓名/显示名", dataIndex: "display_name" },
     {
+      title: "项目角色", dataIndex: "pm_role", width: 100,
+      render: (v: string | undefined) => {
+        const role = (PM_ROLE as Record<string, { label: string; color: string }>)[v ?? ""] ?? {
+          label: v || "-", color: "default"
+        };
+        return <Tag color={role.color}>{role.label}</Tag>;
+      }
+    },
+    {
       title: "状态", dataIndex: "must_set_password", width: 120,
       render: (v: boolean | undefined) => v
         ? <Tag color="orange">首登须设密</Tag>
@@ -98,7 +109,9 @@ export default function Admins() {
       >
         <AdminForm
           onSubmit={async (draft) => {
-            await post("/admins", draft);
+            const payload = { ...draft };
+            if (!payload.pm_role) delete payload.pm_role;
+            await post("/admins", payload);
             message.success(draft.must_set_password ? "已创建（临时密码，首次登录须自设密码）" : "管理员已创建");
             setCreating(false);
             void load();
@@ -107,7 +120,7 @@ export default function Admins() {
       </Modal>
 
       <Modal
-        title={`改密码/显示名 · ${editing?.username ?? ""}`}
+        title={`编辑账号 · ${editing?.username ?? ""}`}
         open={editing !== null}
         onCancel={() => setEditing(null)}
         destroyOnHidden
@@ -118,7 +131,9 @@ export default function Admins() {
             initial={editing}
             submitText="保存"
             onSubmit={async (draft) => {
-              await put(`/admins/${editing.id}`, draft);
+              const payload = { ...draft };
+              if (!payload.pm_role) delete payload.pm_role;
+              await put(`/admins/${editing.id}`, payload);
               message.success("已保存");
               setEditing(null);
               void load();
@@ -133,7 +148,10 @@ export default function Admins() {
 function AdminForm(props: {
   initial?: AdminItem;
   submitText?: string;
-  onSubmit: (draft: { username: string; password: string; display_name: string; must_set_password?: boolean }) => Promise<void>;
+  onSubmit: (draft: {
+    username: string; password: string; display_name: string;
+    must_set_password?: boolean; pm_role?: string;
+  }) => Promise<void>;
 }) {
   const { message } = App.useApp();
   const [form] = Form.useForm();
@@ -141,11 +159,14 @@ function AdminForm(props: {
   const [mustSet, setMustSet] = useState(false);
   const isEdit = props.initial != null;
 
-  const onFinish = async (values: { username: string; password: string; display_name: string; must_set_password?: boolean }) => {
+  const onFinish = async (values: {
+    username: string; password: string; display_name: string;
+    must_set_password?: boolean; pm_role?: string;
+  }) => {
     setLoading(true);
     try {
       const payload = isEdit
-        ? { username: values.username, password: values.password, display_name: values.display_name }
+        ? { username: values.username, password: values.password, display_name: values.display_name, pm_role: values.pm_role }
         : { ...values, must_set_password: mustSet };
       await props.onSubmit(payload);
       form.resetFields();
@@ -162,7 +183,14 @@ function AdminForm(props: {
       form={form}
       layout="vertical"
       onFinish={onFinish}
-      initialValues={props.initial ? { username: props.initial.username, display_name: props.initial.display_name } : undefined}
+      initialValues={
+        props.initial
+          ? {
+              username: props.initial.username, display_name: props.initial.display_name,
+              pm_role: props.initial.pm_role || "admin"
+            }
+          : { pm_role: "admin" }
+      }
     >
       <Form.Item name="username" label="账号">
         <Input disabled={isEdit} placeholder="登录账号（如 zc）" />
@@ -176,6 +204,15 @@ function AdminForm(props: {
       </Form.Item>
       <Form.Item name="display_name" label="姓名/显示名">
         <Input placeholder="如 张晨（履历入库显示用）" />
+      </Form.Item>
+      <Form.Item
+        name="pm_role"
+        label="项目角色"
+        extra="管理员=项目全权 · 负责人=只改自己负责的项目 · 财务=管全部费用 · 只读=仅查看"
+      >
+        <Select
+          options={Object.entries(PM_ROLE).map(([value, o]) => ({ value: value as PmRole, label: o.label }))}
+        />
       </Form.Item>
       {!isEdit && (
         <Form.Item style={{ marginBottom: 16 }}>

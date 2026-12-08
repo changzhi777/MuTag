@@ -1,0 +1,64 @@
+/* 里程碑甘特（vis-timeline）样式：状态着色的计划条 + 实际完成点 + 分组行。 */
+
+.pm-gantt {
+  height: 60vh;
+  min-height: 380px;
+}
+
+/* 计划条：按里程碑状态着色（与图例 Tag 一致） */
+.pm-gantt .vis-item.pm-ms-todo {
+  background: #dbeafe;
+  border-color: #3b82f6;
+  color: #1e3a8a;
+  border-radius: 3px;
+}
+.pm-gantt .vis-item.pm-ms-doing {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+  border-radius: 3px;
+}
+.pm-gantt .vis-item.pm-ms-done {
+  background: #dcfce7;
+  border-color: #22c55e;
+  color: #14532d;
+  border-radius: 3px;
+}
+.pm-gantt .vis-item.pm-ms-delayed {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #7f1d1d;
+  border-radius: 3px;
+}
+
+/* 实际完成点：teal 实心 */
+.pm-gantt .vis-item.pm-ms-actual {
+  color: #0d9488;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+/* 分组行：项目编号加粗 + 元信息小字 */
+.pm-gantt .pm-gantt-group {
+  line-height: 1.35;
+  padding: 2px 0;
+}
+.pm-gantt .pm-gantt-group b {
+  font-size: 13px;
+}
+.pm-gantt .pm-gantt-group small {
+  color: #64748b;
+}
+
+/* 今日线加粗提色 */
+.pm-gantt .vis-current-time {
+  background: #ff4d4f;
+  width: 2px;
+}
+
+/* 条目文字紧凑 */
+.pm-gantt .vis-item.vis-box,
+.pm-gantt .vis-item.vis-range {
+  font-size: 12px;
+  padding: 2px 6px;
+}
