@@ -140,7 +140,7 @@ mkdir -p "$(dirname "$out")" && echo fake > "$out"
 	tb := New(o)
 	t.Setenv("FAKE_ARGS", argsFile)
 
-	job, err := tb.Jobs.Create(context.Background(), src, "clip.mp4", ".mp4", Rect{X: 0, Y: 190, W: 320, H: 50})
+	job, err := tb.Jobs.Create(src, "clip.mp4", ".mp4", Rect{X: 0, Y: 190, W: 320, H: 50})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -191,7 +191,7 @@ echo "Error during video processing: 'NoneType' object is not subscriptable"
 	o.VSRPython = fake
 	o.VSRRepo = repo
 	tb := New(o)
-	job, err := tb.Jobs.Create(context.Background(), src, "a.mp4", ".mp4", Rect{X: 0, Y: 0, W: 10, H: 10})
+	job, err := tb.Jobs.Create(src, "a.mp4", ".mp4", Rect{X: 0, Y: 0, W: 10, H: 10})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -220,12 +220,12 @@ func TestVideoJobCancelAndSingleFlight(t *testing.T) {
 	o.VSRRepo = repo
 	tb := New(o)
 
-	job, err := tb.Jobs.Create(context.Background(), src, "a.mp4", ".mp4", Rect{X: 0, Y: 0, W: 10, H: 10})
+	job, err := tb.Jobs.Create(src, "a.mp4", ".mp4", Rect{X: 0, Y: 0, W: 10, H: 10})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	// 单飞行：running 中再建 → RunningError
-	if _, err := tb.Jobs.Create(context.Background(), src, "b.mp4", ".mp4", Rect{X: 0, Y: 0, W: 10, H: 10}); err == nil {
+	if _, err := tb.Jobs.Create(src, "b.mp4", ".mp4", Rect{X: 0, Y: 0, W: 10, H: 10}); err == nil {
 		t.Fatal("单飞行未生效")
 	} else if re, ok := err.(*RunningError); !ok || re.ID != job.ID {
 		t.Fatalf("错误类型/ID 不符: %v", err)

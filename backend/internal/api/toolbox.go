@@ -206,7 +206,7 @@ func (d Deps) toolboxVideoCreate(c *gin.Context) {
 	}
 	src.Close()
 
-	job, err := tb.Jobs.Create(c.Request.Context(), tmpName, fh.Filename, ext, region)
+	job, err := tb.Jobs.Create(tmpName, fh.Filename, ext, region)
 	if err != nil {
 		var re *toolbox.RunningError
 		if errors.As(err, &re) {

@@ -51,13 +51,28 @@ func expandHome(p string) string {
 	return filepath.Join(home, p[1:])
 }
 
+// absPath 相对路径 → 绝对（失败原样返回）。Workdir 必须绝对：exec 的 cwd 是 VSR
+// 仓库根，相对 Workdir 会让 VSR 把成品写进自己的仓库目录（坑 7.2 实测）。
+func absPath(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return abs
+}
+
 // New 装配工具箱（含视频任务注册表；工作目录惰性创建）。
 func New(o Options) *ToolBox {
 	tb := &ToolBox{
-		IOPaintBin:   expandHome(o.IOPaintBin),
-		VSRPython:    expandHome(o.VSRPython),
-		VSRRepo:      expandHome(o.VSRRepo),
-		Workdir:      expandHome(o.Workdir),
+		IOPaintBin: expandHome(o.IOPaintBin),
+		VSRPython:  expandHome(o.VSRPython),
+		VSRRepo:    expandHome(o.VSRRepo),
+		// 绝对路径（坑 7.2）：exec 的 cwd 是 VSR 仓库根，相对 Workdir 会让 VSR 把
+		// 成品写进自己的仓库目录而非服务的 out/——必须在 New 时一次定死绝对位置
+		Workdir:      absPath(expandHome(o.Workdir)),
 		MaxImageMB:   o.MaxImageMB,
 		MaxVideoMB:   o.MaxVideoMB,
 		ImageTimeout: time.Duration(o.ImageTimeoutSec) * time.Second,

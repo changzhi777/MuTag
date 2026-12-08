@@ -26,11 +26,11 @@ import (
 
 // 任务状态机：queued → processing → done | error | canceled（重启丢注册表 → 404）。
 const (
-	StatusQueued    = "queued"
+	StatusQueued     = "queued"
 	StatusProcessing = "processing"
-	StatusDone      = "done"
-	StatusError     = "error"
-	StatusCanceled  = "canceled"
+	StatusDone       = "done"
+	StatusError      = "error"
+	StatusCanceled   = "canceled"
 )
 
 // jobID 形如 wmv_<hex>；API 层用它做路径穿越防护。
@@ -49,7 +49,7 @@ type Job struct {
 	FinishedAt        time.Time `json:"finished_at"`
 	LogTail           []string  `json:"log_tail"` // 关键日志尾（环式，最多 50 行）
 
-	lock     sync.Mutex     // 保护状态字段与日志环（run goroutine / Cancel / 快照三处并发）
+	lock     sync.Mutex // 保护状态字段与日志环（run goroutine / Cancel / 快照三处并发）
 	cmd      *exec.Cmd
 	cancel   context.CancelFunc
 	workdir  string
@@ -143,7 +143,10 @@ func (r *Registry) List() []*Job {
 }
 
 // Create 落盘上传文件并启动 VSR 子进程（单飞行冲突 → *RunningError）。
-func (r *Registry) Create(parent context.Context, srcPath, srcName, ext string, region Rect) (*Job, error) {
+// 坑 7.16：任务 ctx 必须独立于 HTTP 请求——gin 在 handler 返回后取消请求 ctx，
+// 派生的 exec ctx 会连带取消，刚启动的子进程秒死（「启动失败: context canceled」）。
+// 故这里不从 parent 派生，生命周期 = VideoTimeout，取消只走显式 Cancel。
+func (r *Registry) Create(srcPath, srcName, ext string, region Rect) (*Job, error) {
 	r.mu.Lock()
 	var runID string // 注意：r.mu 已持有，不能调 HasRunning()（互斥锁不可重入）
 	for _, jid := range r.order {
@@ -174,7 +177,7 @@ func (r *Registry) Create(parent context.Context, srcPath, srcName, ext string, 
 	}
 	outPath := filepath.Join(outDir, "output.mp4")
 
-	ctx, cancel := context.WithTimeout(parent, r.tb.VideoTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), r.tb.VideoTimeout)
 	// -c 顺序 ymin ymax xmin xmax（坑 7.3）；区域 clamp 由 API 层校验过
 	cmd := exec.CommandContext(ctx, r.tb.VSRPython, "-u", "backend/main.py",
 		"-i", inPath, "-o", outPath,
@@ -222,11 +225,12 @@ func (r *Registry) run(job *Job, ctx context.Context) {
 	}
 	cmd.WaitDelay = 5 * time.Second
 	sawErrorLine := ""
+	savedToDisk := false
 	var lineMu sync.Mutex
 	feed := func(line string) {
 		lineMu.Lock()
 		defer lineMu.Unlock()
-		r.absorbLine(job, line, &sawErrorLine)
+		r.absorbLine(job, line, &sawErrorLine, &savedToDisk)
 	}
 	if err := job.cmd.Start(); err != nil {
 		r.fail(job, "启动失败: "+err.Error())
@@ -251,7 +255,11 @@ func (r *Registry) run(job *Job, ctx context.Context) {
 		r.fail(job, "VSR 退出异常: "+waitErr.Error())
 		return
 	}
-	if sawErrorLine != "" { // 坑 7.5：exit 0 但内部异常被吞 → 成品不完整
+	// 坑 7.5 修订（真实素材验收实测）：VSR 出片完成后会在收尾阶段抛
+	// `Error during video processing`（如音频合成 NoneType）——成品已完整。
+	// 失败判定锚定「成品是否落盘」：无 Output saved 行 + 有 Error → 真失败（删半成品）；
+	// 有 Output saved 行 → 成品完整，收尾异常降级为警告照常 done。
+	if sawErrorLine != "" && !savedToDisk {
 		r.fail(job, sawErrorLine)
 		_ = os.Remove(job.outPath)
 		return
@@ -265,13 +273,16 @@ func (r *Registry) run(job *Job, ctx context.Context) {
 		job.Phase = "完成"
 		job.terminal = true
 		job.FinishedAt = time.Now()
+		if sawErrorLine != "" {
+			job.appendLog("[Warning] 出片后 VSR 收尾异常（成品已完整，忽略）: " + sawErrorLine)
+		}
 		job.appendLog("[Complete] 成品已生成")
 	})
 }
 
 // absorbLine 解析一行日志：三种正则（耗时 / 设备 / 内部异常）+ 关键行进环。
 // 由 run goroutine 同步调用，字段写统一入锁。
-func (r *Registry) absorbLine(job *Job, line string, sawError *string) {
+func (r *Registry) absorbLine(job *Job, line string, sawError *string, savedToDisk *bool) {
 	line = strings.TrimSpace(strings.Trim(line, "\r"))
 	if line == "" {
 		return
@@ -284,11 +295,14 @@ func (r *Registry) absorbLine(job *Job, line string, sawError *string) {
 	if m := reDevice.FindStringSubmatch(line); m != nil {
 		job.Device = m[1]
 	}
+	// `Output saved to:` = 成品已落盘（坑 7.5 修订的失败判定锚点）
+	if strings.Contains(line, "Output saved to:") {
+		*savedToDisk = true
+	}
 	// 只有 `Error during video processing` 才是内部异常被吞的真失败（坑 7.5）；
 	// 裸 Traceback 可能是无音轨视频的音轨合并 CalledProcessError（坑 7.12，出片正常）→ 只进日志
 	if strings.Contains(line, "Error during video processing") {
 		*sawError = line
-		job.Error = line
 	}
 	for _, kw := range []string{"Subtitle removal model", "Subtitle Area", "Processing: ", "Complete", "Error", "Warning"} {
 		if strings.Contains(line, kw) {
