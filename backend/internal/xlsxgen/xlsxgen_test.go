@@ -1,8 +1,8 @@
 package xlsxgen
 
 import (
-	"bytes"
 	"archive/zip"
+	"bytes"
 	"strings"
 	"testing"
 

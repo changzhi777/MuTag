@@ -4,9 +4,10 @@ import { HashRouter } from "react-router";
 import { App as AntdApp, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import App from "./App";
+import { MeProvider } from "./api/me";
 import "./print.css";
 
-// 四层包裹：ConfigProvider(主题/zhCN) → AntdApp(useApp 实例) → HashRouter → App
+// 五层包裹：ConfigProvider(主题/zhCN) → AntdApp(useApp 实例) → HashRouter → MeProvider(项目角色) → App
 // antd 6 × React 19 静态 message 静默，全部提示必须经 App.useApp()（build.sh 有防回归闸门）
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -22,7 +23,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     >
       <AntdApp>
         <HashRouter>
-          <App />
+          <MeProvider>
+            <App />
+          </MeProvider>
         </HashRouter>
       </AntdApp>
     </ConfigProvider>

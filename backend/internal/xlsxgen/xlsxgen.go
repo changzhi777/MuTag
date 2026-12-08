@@ -1,9 +1,10 @@
 // Package xlsxgen 服务端 xlsx 报表生成（excelize v2 薄封装）。
 // 统一样式规范（ui-relayout / xlsx-export 方案）：
-//   标题区（可选）：合并整行、居中、加粗 14pt
-//   表头行：加粗 + 浅灰底 + 全边框 + 冻结窗格（滚动时表头常驻）
-//   数据行：金额列数值型 + "0.00" 右对齐（财务软件可计算），其余文本
-//   列宽：按内容字符宽度自适应（CJK 记 2），钳 [8, 42]
+//
+//	标题区（可选）：合并整行、居中、加粗 14pt
+//	表头行：加粗 + 浅灰底 + 全边框 + 冻结窗格（滚动时表头常驻）
+//	数据行：金额列数值型 + "0.00" 右对齐（财务软件可计算），其余文本
+//	列宽：按内容字符宽度自适应（CJK 记 2），钳 [8, 42]
 package xlsxgen
 
 import (
@@ -39,13 +40,25 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 	if err := f.DeleteSheet("Sheet1"); err != nil {
 		return nil, 0, err
 	}
+	headerRow, err := AppendSheet(f, sheet, title, preRows, cols, header, rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return f, headerRow, nil
+}
 
+// AppendSheet 向已有工作簿追加一个报表 sheet（样式与列宽规范同 BuildWorkbook）。
+func AppendSheet(f *excelize.File, sheet, title string, preRows [][]string, cols []Column,
+	header []string, rows [][]any) (int, error) {
+	if _, err := f.NewSheet(sheet); err != nil {
+		return 0, err
+	}
 	titleStyle, err := f.NewStyle(&excelize.Style{
-		Font: &excelize.Font{Bold: true, Size: 14},
+		Font:      &excelize.Font{Bold: true, Size: 14},
 		Alignment: &excelize.Alignment{Horizontal: "center", Vertical: "center"},
 	})
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	headerStyle, err := f.NewStyle(&excelize.Style{
 		Font:      &excelize.Font{Bold: true},
@@ -60,14 +73,14 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 		},
 	})
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 	moneyStyle, err := f.NewStyle(&excelize.Style{
 		CustomNumFmt: strPtr(moneyNumFmt),
 		Alignment:    &excelize.Alignment{Horizontal: "right"},
 	})
 	if err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 
 	// 标题区：合并整行居中
@@ -75,16 +88,16 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 	if title != "" {
 		endCol := colName(len(cols))
 		if err := f.SetCellValue(sheet, "A1", title); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 		if err := f.MergeCell(sheet, "A1", endCol+"1"); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 		if err := f.SetCellStyle(sheet, "A1", endCol+"1", titleStyle); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 		if err := f.SetRowHeight(sheet, 1, 28); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 		cur = 2
 	}
@@ -94,7 +107,7 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 		for i, v := range pre {
 			cell := fmt.Sprintf("%s%d", colName(i+1), cur)
 			if err := f.SetCellValue(sheet, cell, v); err != nil {
-				return nil, 0, err
+				return 0, err
 			}
 		}
 		cur++
@@ -105,14 +118,14 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 	for i, h := range header {
 		cell := fmt.Sprintf("%s%d", colName(i+1), headerRow)
 		if err := f.SetCellValue(sheet, cell, h); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 		if err := f.SetCellStyle(sheet, cell, cell, headerStyle); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 	}
 	if err := f.SetRowHeight(sheet, headerRow, headerHeight); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 
 	// 冻结表头：标题行 + 表头行一起冻结
@@ -123,7 +136,7 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 		TopLeftCell: fmt.Sprintf("A%d", headerRow+1),
 		ActivePane:  "bottomLeft",
 	}); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
 
 	// 数据行
@@ -139,12 +152,12 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 		for i, v := range row {
 			cell := fmt.Sprintf("%s%d", colName(i+1), rowNo)
 			if err := f.SetCellValue(sheet, cell, v); err != nil {
-				return nil, 0, err
+				return 0, err
 			}
 			if cols[i].Money {
 				if _, ok := v.(float64); ok {
 					if err := f.SetCellStyle(sheet, cell, cell, moneyStyle); err != nil {
-						return nil, 0, err
+						return 0, err
 					}
 				}
 			}
@@ -161,10 +174,10 @@ func BuildWorkbook(sheet, title string, preRows [][]string, cols []Column, heade
 			w = maxColWidth
 		}
 		if err := f.SetColWidth(sheet, colName(i+1), colName(i+1), w+2); err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 	}
-	return f, headerRow, nil
+	return headerRow, nil
 }
 
 // colName 1 起序号 → Excel 列名（1=A，27=AA）。覆盖报表规模足够。

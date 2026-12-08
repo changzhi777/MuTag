@@ -57,6 +57,24 @@ func (s *Store) Locations() *LocationRepo { return &LocationRepo{db: s.DB} }
 // AdminRepo 后台管理员数据访问。
 func (s *Store) Admins() *AdminRepo { return &AdminRepo{db: s.DB} }
 
+// PmProjects 项目数据访问（0010 项目管理模块）。
+func (s *Store) PmProjects() *PmProjectRepo { return &PmProjectRepo{db: s.DB} }
+
+// PmMilestones 里程碑数据访问。
+func (s *Store) PmMilestones() *PmMilestoneRepo { return &PmMilestoneRepo{db: s.DB} }
+
+// PmExpenses 项目费用数据访问。
+func (s *Store) PmExpenses() *PmExpenseRepo { return &PmExpenseRepo{db: s.DB} }
+
+// PmEvents 项目变更履历数据访问。
+func (s *Store) PmEvents() *PmEventRepo { return &PmEventRepo{db: s.DB} }
+
+// PmDicts 项目字典数据访问。
+func (s *Store) PmDicts() *PmDictRepo { return &PmDictRepo{db: s.DB} }
+
+// PmSnapshots 月度快照数据访问。
+func (s *Store) PmSnapshots() *PmSnapshotRepo { return &PmSnapshotRepo{db: s.DB} }
+
 // Count 返回资产总数。
 func (s *Store) Count(ctx context.Context) (int64, error) {
 	var n int64
