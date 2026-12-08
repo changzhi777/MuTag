@@ -2,9 +2,9 @@ import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react
 import { Avatar, Dropdown, Grid, Layout, Menu, Space, Spin, Typography } from "antd";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
-  AppstoreOutlined, ClearOutlined, DashboardOutlined, EditOutlined, LogoutOutlined, MenuOutlined,
-  MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, SettingOutlined, SwapOutlined,
-  TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined
+  AppstoreOutlined, ClearOutlined, DashboardOutlined, EditOutlined, HighlightOutlined, LogoutOutlined,
+  MenuOutlined, MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, ScissorOutlined, SettingOutlined,
+  SwapOutlined, TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined
 } from "@ant-design/icons";
 import { clearToken, getToken } from "./api/client";
 import Login from "./pages/Login";
@@ -17,6 +17,7 @@ import ImportPage from "./pages/ImportPage";
 import PrintPage from "./pages/PrintPage";
 import CleanupPage from "./pages/CleanupPage";
 import Admins from "./pages/Admins";
+import WatermarkPage from "./pages/WatermarkPage";
 
 // GridEdit 用 Univer（全家桶体量大），路由级懒加载：仅访问 /grid 时拉 univer chunk
 const GridEdit = lazy(() => import("./pages/GridEdit"));
@@ -52,6 +53,12 @@ const MENU_ITEMS = [
   {
     key: "grp-maint", icon: <ToolOutlined />, label: "数据维护",
     children: [{ key: "cleanup", icon: <ClearOutlined />, label: "重复清理" }]
+  },
+  {
+    // 工具箱（规划 .claude/plan/toolbox-watermark.md）：本机外接工具容器，未装工具环境呈不可用态
+    // 图标：@ant-design/icons v6 无 ToolboxOutlined（风险 7.14 实锤）→ fallback 剪刀
+    key: "grp-tools", icon: <ScissorOutlined />, label: "工具箱",
+    children: [{ key: "watermark", icon: <HighlightOutlined />, label: "去水印" }]
   },
   {
     key: "grp-sys", icon: <SettingOutlined />, label: "系统",
@@ -176,6 +183,7 @@ export default function App() {
         <Route path="/grid" element={<Suspense fallback={<div style={{ padding: 40, textAlign: "center" }}><Spin size="large" /></div>}><GridEdit /></Suspense>} />
         <Route path="/finance" element={<Finance />} />
         <Route path="/cleanup" element={<CleanupPage />} />
+        <Route path="/watermark" element={<WatermarkPage />} />
         <Route path="/admins" element={<Admins />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

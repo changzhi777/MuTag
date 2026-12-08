@@ -20,6 +20,7 @@ import (
 	"mutag/backend/internal/db"
 	"mutag/backend/internal/h5"
 	"mutag/backend/internal/repo"
+	"mutag/backend/internal/toolbox"
 )
 
 func main() {
@@ -68,7 +69,24 @@ func main() {
 		WechatSecret:  cfg.WechatSecret,
 		TokenSecret:   cfg.TokenSecret,
 		WeappJumpURL:  cfg.WeappJumpURL,
+		Toolbox:       toolbox.New(toolbox.Options{
+			IOPaintBin:      cfg.ToolboxIOPaint,
+			VSRPython:       cfg.ToolboxVSRPython,
+			VSRRepo:         cfg.ToolboxVSRRepo,
+			Workdir:         cfg.ToolboxWorkdir,
+			MaxImageMB:      cfg.ToolboxMaxImageMB,
+			MaxVideoMB:      cfg.ToolboxMaxVideoMB,
+			ImageTimeoutSec: cfg.ToolboxImageTimeoutSec,
+			VideoTimeoutSec: cfg.ToolboxVideoTimeoutSec,
+			RetentionHours:  cfg.ToolboxRetentionHours,
+		}),
 	}
+	_ = os.MkdirAll(deps.Toolbox.Workdir, 0o755)
+
+	// 工具箱临时目录清扫：随服务生命周期（SIGTERM 后 ctx 取消即停）
+	sweeperCtx, sweeperCancel := context.WithCancel(context.Background())
+	defer sweeperCancel()
+	deps.Toolbox.Jobs.StartSweeper(sweeperCtx)
 
 	gin.SetMode(gin.ReleaseMode)
 	router := api.NewRouter(deps)

@@ -14,6 +14,7 @@
 | 2026-11-16 | — | V1.2 M3 提前落地（登录/台账 CRUD/码管理/批量导入/统计，React+AntD 选型钉死，产物 embed 进 Go 二进制）→ V1.3 码版面打印 → V1.4 财务对接三 Tab（模板/导出审计/导入两段式）→ V1.7 表格编辑页（react-data-grid 选型深挖） |
 | 2026-11-17 | — | V1.11 打印工场重构（qr-code-styling 全量美化 + 4 标签规格 + 批量 zip）→ V1.12 BASE_URL 收敛（服务端 config 下发）→ V1.15 **P0** 静态 message 根治（43 处换 App.useApp() + build.sh 防回归闸门）+ **P1** ImportPage 预检三态 UI + date.ts 序列号 UTC 数学 + **P2** CleanupPage 三步流 |
 | 2026-11-18 | V1.0 | 🆕 本模块 CLAUDE.md 首建（init-architect V1.16）：页面/路由/依赖/闸门全景入档；qr-logo（PrintPage 默认 logoOn+/logo.png）登记为待办未实施 |
+| 2026-12-08 | — | **工具箱「去水印」页（/watermark，规划 `.claude/plan/toolbox-watermark.md`）**：第七导航分组（分组 `ScissorOutlined`——**`ToolboxOutlined` 不存在于 @ant-design/icons v6**，页面 `HighlightOutlined`）；Tabs 双面板：图片（自绘 **RectEditor** canvas 拖多框：归一化坐标 + devicePixelRatio + 四角手柄/拖拽/Delete·Escape，`createImageBitmap` EXIF 归一并统一转 PNG）→ 同步调后端二进制直返前后对比；视频（单框字幕带 → 异步任务 3s 轮询阶段/耗时/日志尾/MPS Tag → 取消/下载）；client.ts 增 `apiForm`/`apiFormBlob`（按 Content-Type 区分成品与错误）/`apiDownload`（token 不进 URL）；工具缺失 Alert+禁用不白屏 |
 
 ---
 
@@ -47,6 +48,7 @@ pnpm dev                     # 本地联调（Vite dev server）
 | /grid | `pages/GridEdit.tsx` | react-data-grid 全量网格行内编辑（改动列高亮、资产码只读——纪律 1）→ `_tag_id` 直匹配 preview → 确认入库 |
 | /finance | `pages/Finance.tsx` | 三 Tab：`finance/ImportPanel.tsx`（两段式预览/确认/回滚）· `finance/ExportPanel.tsx`（模板映射导出）· `finance/MappingEditor.tsx`（列映射配置，version 递增） |
 | /cleanup | `pages/CleanupPage.tsx` | 重复清洗三步流（Steps/Segmented 策略/行级色标/danger confirm/Result 快照恢复，P2） |
+| /watermark | `pages/WatermarkPage.tsx` | **工具箱·去水印**（V1.21）：Tabs 图片（`watermark/ImagePanel.tsx` 拖多框同步）/ 视频（`watermark/VideoPanel.tsx` 单框异步轮询）；`watermark/RectEditor.tsx` 自绘 canvas 拖框组件；status 探测双态降级 |
 | /stats | `pages/Stats.tsx` | 统计（echarts 类图表 + 分类/部门/状态分布） |
 
 支撑文件：`src/api/client.ts`（fetch 封装 + token 管理）· `src/types.ts` · `src/utils/date.ts`（**xlsx 序列号 UTC 数学**——cellDates 本地时区补偿会差一天，序列号 46135=2026-04-23 为权威）· `src/print.css` / `src/grid.css`

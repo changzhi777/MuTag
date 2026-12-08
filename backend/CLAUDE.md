@@ -17,6 +17,7 @@
 | 2026-11-23 | V1.18 | scanChannel 扩 **app 渠道**（`resolve.go`：UA 嗅探 `QingMuApp`——mobile APK WebView 后缀标识；微信 MicroMessenger 优先，TestScanChannel 补 app/双标识两断言，全量回归绿）。qr-logo 待办已于 V1.17 全落地（FAQ 第 5 条同步修正） |
 | 2026-11-24 | V1.18 | **0005 迁移修复 APK 扫码静默丢失**：双方言 scan_logs.channel CHECK 白名单 ('weapp','h5','gun') 拒 'app' → 分流器 Insert 被 `_ =` 吞错，部署当日起 APK 扫码全丢；resolve.go Insert 失败改 log.Printf 留痕；106 scp 单文件部署 + 容器启动自动迁移，psql 终验 channel=app 落库 ✓。教训：**渠道枚举代码与 DB CHECK 分离，加渠道必须同步 0005 类迁移** |
 | 2026-11-24 | V1.19 | **资产模型增强（0006）+ 多管理员（0007）**：assets 扩列（parent_tag_id/qty/brand/keeper_phone/warranty_until/lat/lng/located_at）+ locations 两级树表 + /api/admin/locations CRUD（删引用校验/三级 400）；H5 详情展示所有信息（位置路径/所属设备/部件清单×qty）；0007 admins 表 + 登录双轨（username→admins / 空→ADMIN_PASSWORD）+ token 带用户名（exp.username.sig）+ ADMIN_SEED 播种（106 播 zc:张晨）；履历 Actor 换真实账号；e2e TestE2EAssetHierarchy；双方言生产迁移完成 |
+| 2026-12-08 | — | **工具箱 toolbox 域**（规划 `.claude/plan/toolbox-watermark.md`）：新包 `internal/toolbox`（Probe 存在性探测 / BuildMaskPNG 蒙版 / imagejob exec IOPaint / videojob 内存 Registry 单飞行 / sweeper 24h 清扫，**零新依赖**）+ `/api/admin/toolbox/*` 七端点（status 双 false 降级 / image/remove 同步二进制 / video jobs 五件套）+ `TOOLBOX_*` 9 项 env；**首个 multipart 端点**（http.MaxBytesReader 硬限 + PNG magic 复核）；子进程统一 Setpgid 进程组 + `cmd.Cancel` 组杀 + `WaitDelay` 兜底（CombinedOutput 等孤儿 EOF 会挂）；e2e TestE2EToolboxImage（3.2s 真跑）/ TestE2EToolboxVideo（20s @ MPS 真跑；工具缺失或仓库不可写 skip） |
 
 ---
 
@@ -68,12 +69,13 @@ GOFLAGS="-mod=mod -buildvcs=false" GOPROXY=off GOSUMDB=off go build ./cmd/server
 | 导入 | POST `/import`（**dedup 默认 true**，force 逃生口） · POST `/import/precheck`（只读预检：新建/跳过/疑似三态） |
 | 清洗（V1.15 P2） | POST `/cleanup/scan`（预标 delete/void 双 action） · POST `/cleanup/execute`（confirm_count 防误触） · GET `/cleanup/jobs`（审计） · POST `/cleanup/jobs/:jobID/restore`（快照回补） |
 | 财务（M4） | GET/PUT `/fin/mappings` · POST `/fin/export`（审计留痕） · GET `/fin/export/jobs` · POST `/fin/import/preview`（含 `_tag_id` 直匹配通道） · GET `/fin/import/batches` · POST `/fin/import/batches/:batchID/confirm` · `.../rollback` |
+| 工具箱（V1.21，本机自用） | GET `/toolbox/status`（探测，未启用双 false） · POST `/toolbox/image/remove`（PNG+rects → 同步成品字节） · GET/POST `/toolbox/video/jobs`（列表/创建，单飞行 409） · GET `.../:jobID`（状态） · POST `.../:jobID/cancel`（进程组击杀） · GET `.../:jobID/result`（成品下载）。工具只在开发机，未装环境 503/不可用态（设计行为） |
 | 统计 | GET `/stats` |
 | SPA | `/admin`（`internal/adminui` embed 构建产物 + SPA fallback） |
 
 ### 处理器文件地图（internal/api）
 
-`router.go`（Deps+路由）· `resolve.go`（302 分流+lookupTagID 缓存通道）· `handlers.go`（资产 CRUD/统计/config）· `admin.go`（管理端鉴权+码管理+导入）· `mp.go`（员工端）· `fin.go`（财务域）· `cleanup.go`（清洗三步流）· `dedupe.go`（键归一化 min/max 幂等）· `qr.go`（QR 端点）· `auth.go`/`authn.go`（管理/员工双鉴权）
+`router.go`（Deps+路由）· `resolve.go`（302 分流+lookupTagID 缓存通道）· `handlers.go`（资产 CRUD/统计/config）· `admin.go`（管理端鉴权+码管理+导入）· `mp.go`（员工端）· `fin.go`（财务域）· `cleanup.go`（清洗三步流）· `dedupe.go`（键归一化 min/max 幂等）· `qr.go`（QR 端点）· `auth.go`/`authn.go`（管理/员工双鉴权）· `toolbox.go`（工具箱七端点）
 
 ## 关键依赖与配置
 
@@ -92,6 +94,9 @@ GOFLAGS="-mod=mod -buildvcs=false" GOPROXY=off GOSUMDB=off go build ./cmd/server
 | `TOKEN_SECRET` | dev-…-change-me | 员工 token HMAC 密钥 |
 | `WEAPP_JUMP_URL` | 空 | 302 微信内跳转目标（配后启用小程序唤起） |
 | `RATE_LIMIT_BURST`/`RATE_LIMIT_PER_SEC` | 30 / 5 | IP 令牌桶（≤0 关闭） |
+| `TOOLBOX_IOPAINT`/`TOOLBOX_VSR_PYTHON`/`TOOLBOX_VSR_REPO`/`TOOLBOX_WORKDIR` | `~/.venvs/iopaint/bin/iopaint` / `~/.venvs/vsr/bin/python` / `~/tools/video-subtitle-remover` / `data/toolbox` | 工具箱路径（~ 由 toolbox.New 展开） |
+| `TOOLBOX_MAX_IMAGE_MB`/`TOOLBOX_MAX_VIDEO_MB` | 30 / 500 | 上传硬上限（MaxBytesReader） |
+| `TOOLBOX_IMAGE_TIMEOUT_SEC`/`TOOLBOX_VIDEO_TIMEOUT_SEC`/`TOOLBOX_RETENTION_HOURS` | 120 / 10800 / 24 | 图片同步超时 / 视频任务超时 / 结果保留时长 |
 
 ## 数据模型（迁移 `internal/db/migrations/`，双方言独立版本线）
 

@@ -13,6 +13,7 @@ import (
 	"mutag/backend/internal/cache"
 	"mutag/backend/internal/h5"
 	"mutag/backend/internal/repo"
+	"mutag/backend/internal/toolbox"
 )
 
 // Deps API 层依赖集合。
@@ -28,6 +29,7 @@ type Deps struct {
 	WechatSecret  string // 小程序 AppSecret
 	TokenSecret   string // 小程序会话 token 签名密钥
 	WeappJumpURL  string // 活码 302 微信内跳转目标（配置后启用小程序唤起）
+	Toolbox       *toolbox.ToolBox // 工具箱（本机外接去水印工具；nil = 未启用，端点 503）
 }
 
 // rateLimit 扫码限流中间件：按 ClientIP 令牌桶（活码/H5 匿名扫码无 openid）。
@@ -144,6 +146,22 @@ func NewRouter(d Deps) *gin.Engine {
 			fin.GET("/import/batches", d.listBatches)
 			fin.POST("/import/batches/:batchID/confirm", d.confirmBatch)
 			fin.POST("/import/batches/:batchID/rollback", d.rollbackBatch)
+		}
+
+		// 工具箱（规划 .claude/plan/toolbox-watermark.md）：工具探测 + 去水印（图片同步 / 视频异步）。
+		// 工具只装在开发机，未启用环境 status 双 false、其余 503——前端呈不可用禁用态。
+		tb := authed.Group("/toolbox")
+		{
+			tb.GET("/status", d.toolboxStatus)
+			tb.POST("/image/remove", d.toolboxImageRemove)
+			vj := tb.Group("/video/jobs")
+			{
+				vj.GET("", d.toolboxVideoJobs)
+				vj.POST("", d.toolboxVideoCreate)
+				vj.GET("/:jobID", d.toolboxVideoStatus)
+				vj.POST("/:jobID/cancel", d.toolboxVideoCancel)
+				vj.GET("/:jobID/result", d.toolboxVideoResult)
+			}
 		}
 	}
 
