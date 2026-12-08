@@ -23,11 +23,6 @@ import (
 	"mutag/backend/internal/xlsxgen"
 )
 
-// nowTextText 兼容别名：批次表 SQL 直插的时间戳（与 repo.nowText 同格式：UTC 毫秒 +00:00）。
-func nowText() string {
-	return time.Now().UTC().Format("2006-01-02T15:04:05.000+00:00")
-}
-
 // ---------------------------------------------------------------------------
 // 导出
 // ---------------------------------------------------------------------------
@@ -341,7 +336,7 @@ func (d Deps) pmImportPreview(c *gin.Context) {
 	_, err = d.Store.DB.ExecContext(ctx,
 		`INSERT INTO pm_import_batches (batch_id, kind, file_name, summary, items, status, actor, created_at)
 		 VALUES (?, 'full', ?, ?, ?, 'pending', ?, ?)`,
-		batchID, req.FileName, string(summaryJSON), string(itemsJSON), actorOf(c), nowText())
+		batchID, req.FileName, string(summaryJSON), string(itemsJSON), actorOf(c), repo.NowText())
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
@@ -537,7 +532,7 @@ func (d Deps) pmImportConfirm(c *gin.Context) {
 		idsJSON, _ := json.Marshal(ids)
 		if _, err := q.ExecContext(ctx,
 			`UPDATE pm_import_batches SET items=?, status='confirmed', confirmed_at=? WHERE batch_id=? AND status='pending'`,
-			string(idsJSON), nowText(), batchID); err != nil {
+			string(idsJSON), repo.NowText(), batchID); err != nil {
 			return err
 		}
 		return nil
@@ -589,7 +584,7 @@ func (d Deps) pmImportRollback(c *gin.Context) {
 		for _, pid := range intIDs(items, "project_ids") {
 			if _, err := q.ExecContext(ctx,
 				`UPDATE pm_projects SET status=?, remark=COALESCE(remark,''), updated_at=? WHERE id=?`,
-				string(domain.PmCancelled), nowText(), pid); err != nil {
+				string(domain.PmCancelled), repo.NowText(), pid); err != nil {
 				return err
 			}
 			if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, pid, domain.PmEntityProject, pid,
@@ -601,7 +596,7 @@ func (d Deps) pmImportRollback(c *gin.Context) {
 		}
 		if _, err := q.ExecContext(ctx,
 			`UPDATE pm_import_batches SET status='rolled_back', rolled_back_at=? WHERE batch_id=?`,
-			nowText(), batchID); err != nil {
+			repo.NowText(), batchID); err != nil {
 			return err
 		}
 		return nil

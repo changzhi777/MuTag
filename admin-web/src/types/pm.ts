@@ -277,7 +277,6 @@ export function fmtChangeValue(
   if (field === "invoice_status") return PM_INVOICE[String(value)]?.label ?? String(value);
   if (field === "pay_method") return PM_PAY[String(value)] ?? String(value);
   if (dictMap && DICT_FIELDS.has(field)) return dictMap[String(value)] ?? String(value);
-  if (field === "actual_end" && value === "") return "（空）";
   return String(value);
 }
 

@@ -87,6 +87,9 @@ func timeFromText(s string) (time.Time, error) {
 	return time.Parse(time.RFC3339, s)
 }
 
+// NowText 方言中立的当前时间戳（导出：api 层批次表直插 SQL 复用同一格式源，避免两处格式定义漂移）。
+func NowText() string { return nowText() }
+
 // nowText 方言中立的当前时间戳（与 SQLite strftime 默认值同格式：UTC 毫秒 +00:00）。
 // 应用层显式传值，SQL 不含任何方言函数——PG 切换点收敛在 internal/db。
 func nowText() string {

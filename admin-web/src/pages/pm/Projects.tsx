@@ -8,7 +8,7 @@ import {
 } from "antd";
 import { DownloadOutlined, PlusOutlined, SettingOutlined, UploadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
-import { api, put } from "../../api/client";
+import { api, post, put } from "../../api/client";
 import { useMe } from "../../api/me";
 import { downloadPmExport } from "./io";
 import { PmBatchHistory, PmImportModal } from "./ImportPanel";
@@ -350,7 +350,6 @@ export default function PmProjectsPage() {
             initial={editing}
             onSubmit={async (payload) => {
               if (creating) {
-                const { post } = await import("../../api/client");
                 const r = await post<{ id: number; code: string }>("/pm/projects", payload);
                 message.success(`已创建 ${r.code}`);
                 setCreating(false);
@@ -639,7 +638,6 @@ function DictSettings(props: { dicts: Record<string, PmDict[]>; onSaved: () => v
   const save = async (type: string) => {
     setSaving(true);
     try {
-      const { put } = await import("../../api/client");
       const items = draftOf(type).map((d, i) => ({
         value: d.value, label: d.label, sort: i + 1, active: d.active === 0 ? 0 : undefined
       }));

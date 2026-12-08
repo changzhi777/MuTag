@@ -28,17 +28,19 @@ export function parsePmWorkbook(buf: ArrayBuffer): PmParsedWorkbook {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: "" });
     if (rows.length <= HEADER_ROW) return [];
     const headers = (rows[HEADER_ROW] as unknown[]).map((h) => String(h ?? "").trim());
+    // 表头列一次定位（避免逐行 findIndex）；日期字段集合按标签判断
+    const cols = Object.entries(fieldMap)
+      .map(([label, key]) => ({ key, col: headers.indexOf(label), isDate: DATE_FIELDS.has(label) }))
+      .filter((c) => c.col >= 0);
     const out: Record<string, unknown>[] = [];
     for (let i = HEADER_ROW + 1; i < rows.length; i++) {
       const raw = rows[i] as unknown[];
       // 全空行跳过
       if (!raw.some((c) => c !== "" && c != null)) continue;
       const obj: Record<string, unknown> = {};
-      for (const [label, key] of Object.entries(fieldMap)) {
-        const col = headers.findIndex((h) => h === label);
-        if (col < 0) continue;
+      for (const { key, col, isDate } of cols) {
         const v = raw[col];
-        obj[key] = DATE_FIELDS.has(label) ? (excelSerialToDateText(v) ?? "") : (v ?? "");
+        obj[key] = isDate ? (excelSerialToDateText(v) ?? "") : (v ?? "");
       }
       out.push(obj);
     }
