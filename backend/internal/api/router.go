@@ -13,6 +13,7 @@ import (
 	"mutag/backend/internal/cache"
 	"mutag/backend/internal/h5"
 	"mutag/backend/internal/repo"
+	"mutag/backend/internal/tdoc"
 	"mutag/backend/internal/toolbox"
 )
 
@@ -23,13 +24,14 @@ type Deps struct {
 	Cache         *cache.TTLCache
 	Limiter       *cache.Limiter // 扫码限流（nil = 关闭；纪律 4）
 	H5            *h5.Renderer
-	AdminPassword string // 管理后台密码（空 = 免鉴权）
-	BaseURL       string // 活码对外域名（下发前端构造码内容）
-	WechatAppID   string // 小程序 AppID（空 = dev 模式登录）
-	WechatSecret  string // 小程序 AppSecret
-	TokenSecret   string // 小程序会话 token 签名密钥
-	WeappJumpURL  string // 活码 302 微信内跳转目标（配置后启用小程序唤起）
+	AdminPassword string           // 管理后台密码（空 = 免鉴权）
+	BaseURL       string           // 活码对外域名（下发前端构造码内容）
+	WechatAppID   string           // 小程序 AppID（空 = dev 模式登录）
+	WechatSecret  string           // 小程序 AppSecret
+	TokenSecret   string           // 小程序会话 token 签名密钥
+	WeappJumpURL  string           // 活码 302 微信内跳转目标（配置后启用小程序唤起）
 	Toolbox       *toolbox.ToolBox // 工具箱（本机外接去水印工具；nil = 未启用，端点 503）
+	TDoc          *tdoc.Client     // 腾讯文档 Open API 客户端（项目台账同步；nil = 未配置，入口禁用）
 }
 
 // rateLimit 扫码限流中间件：按 ClientIP 令牌桶（活码/H5 匿名扫码无 openid）。
@@ -182,6 +184,9 @@ func NewRouter(d Deps) *gin.Engine {
 			pm.GET("/snapshots/:period", d.pmSnapshotGet)
 			pm.GET("/dicts", d.pmDictList)
 			pm.PUT("/dicts/:type", d.pmDictUpsert)
+			pm.GET("/sync/status", d.pmSyncStatus)
+			pm.POST("/sync/preview", d.pmSyncPreview)
+			pm.POST("/sync/batches/:batchID/confirm", d.pmSyncConfirm)
 		}
 
 		// 工具箱（规划 .claude/plan/toolbox-watermark.md）：工具探测 + 去水印（图片同步 / 视频异步）。

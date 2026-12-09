@@ -27,14 +27,18 @@ interface PreviewResp {
 
 interface BatchItem {
   batch_id: string;
+  kind?: "full" | "tdoc_sync";
   file_name: string;
   status: string;
   actor: string;
   created_at: string;
   summary?: {
+    source?: string;
+    doc?: { title?: string };
     projects_create?: number;
     milestones_create?: number;
     expenses_create?: number;
+    counts?: Record<string, number>;
   };
 }
 
@@ -215,9 +219,12 @@ export function PmBatchHistory(props: { reloadKey: number }) {
   }, [load, props.reloadKey]);
 
   const rollback = (batch: BatchItem) => {
+    const isSync = batch.kind === "tdoc_sync";
     Modal.confirm({
       title: `回滚批次 ${batch.batch_id.slice(0, 10)}…？`,
-      content: "本次导入的新增项目将取消归档（编号保留不回池），其新增里程碑/费用删除；挂到已有项目的明细保留。",
+      content: isSync
+        ? "本次同步新建的项目将取消归档（编号保留不回池），新增里程碑/费用删除；同步更新的字段若此后未被改动，将恢复为同步前的旧值（每项恢复都记入履历）。"
+        : "本次导入的新增项目将取消归档（编号保留不回池），其新增里程碑/费用删除；挂到已有项目的明细保留。",
       okText: "回滚",
       okType: "danger",
       onOk: async () => {
@@ -232,8 +239,15 @@ export function PmBatchHistory(props: { reloadKey: number }) {
     });
   };
 
+  const isSync = (r: BatchItem) => r.kind === "tdoc_sync" || r.summary?.source === "tdoc";
+
   const cols: ColumnsType<BatchItem> = [
-    { title: "文件", dataIndex: "file_name", ellipsis: true },
+    {
+      title: "来源", dataIndex: "kind", width: 110,
+      render: (_, r) =>
+        isSync(r) ? <Tag color="geekblue">腾讯文档</Tag> : <Tag>上传 xlsx</Tag>
+    },
+    { title: "名称", dataIndex: "file_name", ellipsis: true },
     {
       title: "状态", dataIndex: "status", width: 90,
       render: (v: string) =>
@@ -242,8 +256,14 @@ export function PmBatchHistory(props: { reloadKey: number }) {
           : <Tag color="gold">待确认</Tag>
     },
     {
-      title: "新建", key: "n", width: 150,
-      render: (_, r) => `项目 ${r.summary?.projects_create ?? 0} · 里程碑 ${r.summary?.milestones_create ?? 0} · 费用 ${r.summary?.expenses_create ?? 0}`
+      title: "内容", key: "n", width: 220,
+      render: (_, r) => {
+        const c = r.summary?.counts;
+        if (isSync(r) && c) {
+          return `项目 ${c.create ?? 0} 新建 / ${c.update ?? 0} 更新 · 里程碑 ${c.ms_add ?? 0}/${c.ms_update ?? 0} · 费用 ${c.exp_add ?? 0}`;
+        }
+        return `项目 ${r.summary?.projects_create ?? 0} · 里程碑 ${r.summary?.milestones_create ?? 0} · 费用 ${r.summary?.expenses_create ?? 0}`;
+      }
     },
     { title: "操作人", dataIndex: "actor", width: 100 },
     { title: "时间", dataIndex: "created_at", width: 150, render: (v: string) => v?.slice(0, 19).replace("T", " ") },

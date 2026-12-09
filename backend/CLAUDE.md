@@ -19,6 +19,7 @@
 | 2026-11-24 | V1.19 | **资产模型增强（0006）+ 多管理员（0007）**：assets 扩列（parent_tag_id/qty/brand/keeper_phone/warranty_until/lat/lng/located_at）+ locations 两级树表 + /api/admin/locations CRUD（删引用校验/三级 400）；H5 详情展示所有信息（位置路径/所属设备/部件清单×qty）；0007 admins 表 + 登录双轨（username→admins / 空→ADMIN_PASSWORD）+ token 带用户名（exp.username.sig）+ ADMIN_SEED 播种（106 播 zc:张晨）；履历 Actor 换真实账号；e2e TestE2EAssetHierarchy；双方言生产迁移完成 |
 | 2026-12-08 | V1.21 | **0010 项目管理模块**：双方言迁移（admins.pm_role + pm_projects/milestones/expenses/events/snapshots/dicts/import_batches 七表，枚举零 CHECK）+ 四角色权限矩阵（adminAuth 每请求读库取角色、删号即 token 失效、GET /me 带角色与 id）+ `/api/admin/pm/*` 全套（项目 CRUD 编号事务取号 / 里程碑 / 费用 / 字典 / 字段级履历同事务 / 看板 pmCompute as_of 口径 KPI×8+分布+趋势+九条预警 / 快照懒补+手动 / 甘特 timeline / 导出 plain+母版保真 pmtemplate embed 原模板 / 导入三段式 preview-confirm-rollback）；e2e 新增七函数+变异 63 全灭；测试驱动修复：管理员列表 NULL 扫描 500、导入事务单连接死锁（读取必须提升到事务外）、母版公式先读后写 |
 | 2026-12-08 | — | **工具箱 toolbox 域**（规划 `.claude/plan/toolbox-watermark.md`）：新包 `internal/toolbox`（Probe 存在性探测 / BuildMaskPNG 蒙版 / imagejob exec IOPaint / videojob 内存 Registry 单飞行 / sweeper 24h 清扫，**零新依赖**）+ `/api/admin/toolbox/*` 七端点（status 双 false 降级 / image/remove 同步二进制 / video jobs 五件套）+ `TOOLBOX_*` 9 项 env；**首个 multipart 端点**（http.MaxBytesReader 硬限 + PNG magic 复核）；子进程统一 Setpgid 进程组 + `cmd.Cancel` 组杀 + `WaitDelay` 兜底（CombinedOutput 等孤儿 EOF 会挂）；e2e TestE2EToolboxImage（3.2s 真跑）/ TestE2EToolboxVideo（20s @ MPS 真跑；工具缺失或仓库不可写 skip） |
+| 2026-12-09 | — | **腾讯文档同步（internal/tdoc + pm_sync，讨论稿 §14）**：新包 `internal/tdoc`（28 单测，纯标准库零依赖）：refresh token 换 access + 提前 5 分钟缓存、Access-Token/Client-Id/Open-Id 三件套、限频退避（429/400007，1s/2s/3s×3 次）、37019 token 失效刷新重试一次、七类错误（未配置/不可达/授权/无权限/限频/不存在/结构不符 + APIError）+ UserMessage（指引+接口原始原因）；**CheckRedirect 一律 ErrUseLastResponse**（标准库跨主机重定向不剥自定义 Access-Token 头——测试揪出的泄密隐患）；ParseLink（/sheet/ /aio/ /desktop 深链/裸 ID）、Meta/ConvertID/Sheets、v3 单元格类型优先级归一、v2 字符串原样、ReadSheet 分块 ≤1 万格/≤200 行补行列；`pm_sync_plan.go`（项目 17 字段逐字段 diff、里程碑编号+名称含作废匹配、费用组合键计数补差额只增）+ `pm_sync.go`（GET `/pm/sync/status`、POST `/pm/sync/preview`、POST `/pm/sync/batches/:batchID/confirm` + kind=tdoc_sync 批次；乐观守卫、预算依据闸门、include_details）；**解码器严格化共用**：decodePercent/decodeAmount 非数值文本报错（支持 %/¥/千分位）、decodeDay 序列号↔YYYY-MM-DD；行插入公共件 pmInsertProjectRow/MilestoneRow/ExpenseRow（导入同步共用）；回滚扩展（同步批次恢复仍等于同步值的字段+履历）；pm_import_batches 补 kind 字段双侧守卫；`TDOC_*` 5 项 env（三项凭证齐备才启用）；e2e 同步八函数 + **变异 10/10 全灭**；未配凭证 = 入口禁用 400「未配置」（设计行为，非缺陷） |
 
 ---
 
@@ -71,12 +72,14 @@ GOFLAGS="-mod=mod -buildvcs=false" GOPROXY=off GOSUMDB=off go build ./cmd/server
 | 清洗（V1.15 P2） | POST `/cleanup/scan`（预标 delete/void 双 action） · POST `/cleanup/execute`（confirm_count 防误触） · GET `/cleanup/jobs`（审计） · POST `/cleanup/jobs/:jobID/restore`（快照回补） |
 | 财务（M4） | GET/PUT `/fin/mappings` · POST `/fin/export`（审计留痕） · GET `/fin/export/jobs` · POST `/fin/import/preview`（含 `_tag_id` 直匹配通道） · GET `/fin/import/batches` · POST `/fin/import/batches/:batchID/confirm` · `.../rollback` |
 | 工具箱（V1.21，本机自用） | GET `/toolbox/status`（探测，未启用双 false） · POST `/toolbox/image/remove`（PNG+rects → 同步成品字节） · GET/POST `/toolbox/video/jobs`（列表/创建，单飞行 409） · GET `.../:jobID`（状态） · POST `.../:jobID/cancel`（进程组击杀） · GET `.../:jobID/result`（成品下载）。工具只在开发机，未装环境 503/不可用态（设计行为） |
+| 项目管理（0010） | GET `/pm/dashboard` · `/pm/alerts` · GET/POST `/pm/projects` · GET/PUT `/pm/projects/:id`（含 milestones/expenses/events 子资源与 `/pm/milestones/:id`、`/pm/expenses` 全局）· `/pm/timeline` · GET `/pm/export.xlsx?mode=plain|template` · POST `/pm/import/preview` · GET `/pm/import/batches`（带 kind） · POST `/pm/import/batches/:batchID/confirm`/`rollback` · `/pm/snapshots` · `/pm/dicts` |
+| 腾讯文档同步（V1.24，pm 组内） | GET `/pm/sync/status`（任意登录可看 `{enabled,mode}`） · POST `/pm/sync/preview`（`{url}` 只读文档→比对→落 kind=tdoc_sync 批次，仅项目管理员） · POST `/pm/sync/batches/:batchID/confirm`（`{skip,fields,budget_notes,include_details}`）；未配凭证 status enabled=false、preview 400「未配置」（设计行为）；回滚复用 `/pm/import/batches/:batchID/rollback`（恢复仍等于同步值的字段） |
 | 统计 | GET `/stats` |
 | SPA | `/admin`（`internal/adminui` embed 构建产物 + SPA fallback） |
 
 ### 处理器文件地图（internal/api）
 
-`router.go`（Deps+路由）· `resolve.go`（302 分流+lookupTagID 缓存通道）· `handlers.go`（资产 CRUD/统计/config）· `admin.go`（管理端鉴权+码管理+导入）· `mp.go`（员工端）· `fin.go`（财务域）· `cleanup.go`（清洗三步流）· `dedupe.go`（键归一化 min/max 幂等）· `qr.go`（QR 端点）· `auth.go`/`authn.go`（管理/员工双鉴权）· `toolbox.go`（工具箱七端点）
+`router.go`（Deps+路由）· `resolve.go`（302 分流+lookupTagID 缓存通道）· `handlers.go`（资产 CRUD/统计/config）· `admin.go`（管理端鉴权+码管理+导入）· `mp.go`（员工端）· `fin.go`（财务域）· `cleanup.go`（清洗三步流）· `dedupe.go`（键归一化 min/max 幂等）· `qr.go`（QR 端点）· `auth.go`/`authn.go`（管理/员工双鉴权）· `toolbox.go`（工具箱七端点）· `pm.go`/`pm_dash.go`/`pm_dict.go`/`pm_io.go`（PM 域 CRUD/看板/字典/导入导出+解码器+行插入公共件）· `pm_sync.go`/`pm_sync_plan.go`（腾讯文档同步端点与比对）· `pm_perm.go`（PM 角色矩阵）
 
 ## 关键依赖与配置
 
@@ -98,6 +101,9 @@ GOFLAGS="-mod=mod -buildvcs=false" GOPROXY=off GOSUMDB=off go build ./cmd/server
 | `TOOLBOX_IOPAINT`/`TOOLBOX_VSR_PYTHON`/`TOOLBOX_VSR_REPO`/`TOOLBOX_WORKDIR` | `~/.venvs/iopaint/bin/iopaint` / `~/.venvs/vsr/bin/python` / `~/tools/video-subtitle-remover` / `data/toolbox` | 工具箱路径（~ 由 toolbox.New 展开） |
 | `TOOLBOX_MAX_IMAGE_MB`/`TOOLBOX_MAX_VIDEO_MB` | 30 / 500 | 上传硬上限（MaxBytesReader） |
 | `TOOLBOX_IMAGE_TIMEOUT_SEC`/`TOOLBOX_VIDEO_TIMEOUT_SEC`/`TOOLBOX_RETENTION_HOURS` | 120 / 10800 / 24 | 图片同步超时 / 视频任务超时 / 结果保留时长 |
+| `TDOC_CLIENT_ID`/`TDOC_CLIENT_SECRET`/`TDOC_REFRESH_TOKEN` | 空 | 腾讯文档开放平台凭证（**三项齐备才启用同步入口**；真凭证只进服务器 env，不进对话） |
+| `TDOC_BASE_URL` | https://docs.qq.com | Open API 地址（验收可指向本地假服务器，见 launch.json `tdoc-fake`） |
+| `TDOC_READ_MODE` | v3 | 在线表格读取方式 `v3`（单元格带类型）或 `v2`（字符串原样）；**真实文档实测后钉死**（Phase 0 待办） |
 
 ## 数据模型（迁移 `internal/db/migrations/`，双方言独立版本线）
 
@@ -116,12 +122,14 @@ GOFLAGS="-mod=mod -buildvcs=false" GOPROXY=off GOSUMDB=off go build ./cmd/server
 
 ## 测试与质量
 
-**21 个测试函数**（`go test ./...`；SQLite 全量 + `MUTAG_TEST_PG_DSN` 有值时全套 e2e 跑真 PG，清 schema 重迁移）：
+**90 个测试函数**（`go test ./...`；SQLite 全量 + `MUTAG_TEST_PG_DSN` 有值时全套 e2e 跑真 PG，清 schema 重迁移）：
 
-- `internal/api`（14）：TestE2EFullChain（管理全链）/ TestE2EEmployeeChain / TestE2EAuthMode（open/鉴权双形态）/ TestE2EFinanceChain / TestE2EGridEdit / TestE2EImportDedupe（六场景）/ TestE2ECleanupChain / TestE2ERateLimit / TestE2EScanStats / TestE2EAppConfig / TestE2EQRCode（七断言）/ TestE2EHomeAndNoRoute / TestResolveTarget / TestScanChannel
+- `internal/api`（39）：TestE2EFullChain（管理全链）/ TestE2EEmployeeChain / TestE2EAuthMode（open/鉴权双形态）/ TestE2EFinanceChain / TestE2EGridEdit / TestE2EImportDedupe（六场景）/ TestE2ECleanupChain / TestE2ERateLimit / TestE2EScanStats / TestE2EAppConfig / TestE2EQRCode（七断言）/ TestE2EHomeAndNoRoute / TestResolveTarget / TestScanChannel；PM 域 TestE2EPmImportExport / PmSync 系列（Chain 全链 / StaleFieldGuard 并发守卫 / RollbackSkipsChangedFields 回滚守卫 / PermissionsAndUnconfigured / AutoCode 取号 / BatchListKind / RejectsImportBatch）/ PmDecodeStrictNumbers（数字严格化）；toolbox 相关
+- `internal/tdoc`（28）：token 刷新缓存/泄露防护/未配置/限频退避/失效重试/错误分类文案/重定向不跟随、链接解析/A1/元数据/v3 归一/v2 原样/分块读取/缺省值、RowsFromGrid 表头定位/列序/空行/缺列
 - `internal/cache`（3）：令牌桶容量回填 / key 隔离 / 关闭态
 - `internal/db`（2）：rebind / 方言迁移挑选
 - `internal/repo`（1）：nextTagSeq 解析；`internal/h5`（1）：模板渲染
+- `internal/toolbox`（11）：蒙版像素级 / fake 工具 / 真实工具 e2e（缺工具自动 skip）；`internal/xlsxgen`（5）
 
 e2e 为**进程内**集成测试（net/http/httptest 起 router，绕沙箱端口限制）。部署实证：106 容器内 TestE2EQRCode PASS；公网 `https://mutag.qingmulife.com/qr/MT-2026-000001` 200。
 

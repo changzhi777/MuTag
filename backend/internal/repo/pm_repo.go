@@ -365,6 +365,25 @@ func (r *PmMilestoneRepo) ListAll(ctx context.Context) ([]domain.PmMilestone, er
 	return items, rows.Err()
 }
 
+// ListAllWithVoided 全部里程碑（含已作废；同步匹配要看到作废记录，避免复活）。
+func (r *PmMilestoneRepo) ListAllWithVoided(ctx context.Context) ([]domain.PmMilestone, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+pmMilestoneCols+` FROM pm_milestones ORDER BY project_id, sort, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []domain.PmMilestone{}
+	for rows.Next() {
+		m, err := scanPmMilestone(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *m)
+	}
+	return items, rows.Err()
+}
+
 // Create 新建里程碑，返回 id。
 func (r *PmMilestoneRepo) Create(ctx context.Context, q DBTx, m *domain.PmMilestone) (int64, error) {
 	now := nowText()
@@ -551,6 +570,25 @@ func (r *PmExpenseRepo) Get(ctx context.Context, id int64) (*domain.PmExpense, e
 		return nil, mapErr(err)
 	}
 	return e, nil
+}
+
+// ListAllWithVoided 全部费用（含已作废；同步匹配要看到作废记录，避免按数量重建）。
+func (r *PmExpenseRepo) ListAllWithVoided(ctx context.Context) ([]domain.PmExpense, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+pmExpenseCols+` FROM pm_expenses e ORDER BY e.project_id, e.spent_date, e.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []domain.PmExpense{}
+	for rows.Next() {
+		e, err := scanPmExpense(rows, false)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *e)
+	}
+	return items, rows.Err()
 }
 
 // Create 登记费用，返回 id。

@@ -214,25 +214,10 @@ func (d Deps) pmImportPreview(c *gin.Context) {
 	for _, p := range existingIDs {
 		existing[p.Code] = true
 	}
-	adminRows, err := d.Store.DB.QueryContext(ctx, `SELECT id, username, display_name FROM admins`)
+	ownerByName, err := d.pmOwnerByName(ctx)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
 		return
-	}
-	defer adminRows.Close()
-	ownerByName := map[string]int64{}
-	for adminRows.Next() {
-		var id int64
-		var username string
-		var display sql.NullString
-		if err := adminRows.Scan(&id, &username, &display); err != nil {
-			c.JSON(500, gin.H{"error": err.Error()})
-			return
-		}
-		ownerByName[username] = id
-		if display.Valid && display.String != "" {
-			ownerByName[display.String] = id
-		}
 	}
 
 	errs := []pmImportError{}
@@ -376,6 +361,10 @@ func (d Deps) pmImportConfirm(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "批次已处理"})
 		return
 	}
+	if batch.Kind != "full" {
+		c.JSON(400, gin.H{"error": "该批次来自腾讯文档同步，请在同步入口确认"})
+		return
+	}
 	if len(errsOf(batch)) > 0 {
 		c.JSON(400, gin.H{"error": "预览存在错误行，请修正后重新导入"})
 		return
@@ -436,52 +425,17 @@ func (d Deps) pmImportConfirm(c *gin.Context) {
 			if codeToID[code] > 0 {
 				return fmt.Errorf("编号 %s 已存在（导入期间被他人创建），请重新预览", code)
 			}
-			p := &domain.PmProject{
-				Code: code, Name: rowText(raw, "name"), Dept: rowText(raw, "dept"), Ptype: rowText(raw, "ptype"),
-				OwnerAdminID: int64(num(raw["owner_admin_id"])), Priority: rowText(raw, "priority"),
-				ApproveDate: rowText(raw, "approve_date"), PlanStart: rowText(raw, "plan_start"),
-				PlanEnd: rowText(raw, "plan_end"), Status: domain.PmStatus(rowText(raw, "status")),
-				Progress: int(num(raw["progress"])), BudgetCents: int64(num(raw["budget_cents"])),
-				RiskLevel: rowText(raw, "risk_level"),
-			}
-			p.Stage = optText(raw, "stage")
-			p.ActualEnd = optText(raw, "actual_end")
-			p.Risks = optText(raw, "risks")
-			p.NextAction = optText(raw, "next_action")
-			p.Remark = optText(raw, "remark")
-			if p.Status == domain.PmAccepted && p.ActualEnd == nil {
-				today := pmToday()
-				p.ActualEnd = &today
-			}
-			p.OwnerName = ownerNames[p.OwnerAdminID]
-			id, err := d.Store.PmProjects().Create(ctx, q, p)
+			id, err := d.pmInsertProjectRow(ctx, q, a, raw, code, ownerNames, note)
 			if err != nil {
-				if repo.IsUniqueErr(err) {
-					return fmt.Errorf("编号 %s 已存在（导入期间被他人创建），请重新预览", code)
-				}
 				return err
 			}
 			ids["project_ids"] = append(ids["project_ids"].([]int64), id)
 			codeToID[code] = id
-			if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, id, domain.PmEntityProject, id,
-				domain.PmActionCreate, pmCreated(map[string]any{"code": p.Code, "name": p.Name}), note)); err != nil {
-				return err
-			}
 		}
 		// 里程碑
 		for _, raw := range rowsOf(batch.Items, "milestones") {
 			pid := codeToID[rowText(raw, "project_code")]
-			m := &domain.PmMilestone{
-				ProjectID: pid, Name: rowText(raw, "name"),
-				PlanStart: rowText(raw, "plan_start"), PlanEnd: rowText(raw, "plan_end"),
-				Status: domain.PmMsStatus(rowText(raw, "status")), Progress: int(num(raw["progress"])),
-			}
-			m.ActualEnd = optText(raw, "actual_end")
-			m.Responsible = optText(raw, "responsible")
-			m.Deliverable = optText(raw, "deliverable")
-			m.DelayReason = optText(raw, "delay_reason")
-			m.Remark = optText(raw, "remark")
-			id, err := d.Store.PmMilestones().Create(ctx, q, m)
+			id, err := d.pmInsertMilestoneRow(ctx, q, a, raw, pid, note)
 			if err != nil {
 				return err
 			}
@@ -490,28 +444,11 @@ func (d Deps) pmImportConfirm(c *gin.Context) {
 			} else { // 挂已有项目的明细：回滚时保留（删除不可逆，误导的由管理员手动作废）
 				ids["external_milestone_ids"] = append(ids["external_milestone_ids"].([]int64), id)
 			}
-			if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, pid, domain.PmEntityMilestone, id,
-				domain.PmActionCreate, pmCreated(map[string]any{"name": m.Name, "status": string(m.Status)}), note)); err != nil {
-				return err
-			}
-			if err := d.Store.PmProjects().Touch(ctx, q, pid); err != nil {
-				return err
-			}
 		}
 		// 费用
 		for _, raw := range rowsOf(batch.Items, "expenses") {
 			pid := codeToID[rowText(raw, "project_code")]
-			e := &domain.PmExpense{
-				ProjectID: pid, SpentDate: rowText(raw, "spent_date"), Category: rowText(raw, "category"),
-				AmountCents: int64(num(raw["amount_cents"])), PayMethod: rowText(raw, "pay_method"),
-				InvoiceStatus: rowText(raw, "invoice_status"), CreatedBy: a.ID,
-			}
-			e.Description = optText(raw, "description")
-			e.Vendor = optText(raw, "vendor")
-			e.VoucherNo = optText(raw, "voucher_no")
-			e.Handler = optText(raw, "handler")
-			e.Remark = optText(raw, "remark")
-			id, err := d.Store.PmExpenses().Create(ctx, q, e)
+			id, err := d.pmInsertExpenseRow(ctx, q, a, raw, pid, note)
 			if err != nil {
 				return err
 			}
@@ -519,13 +456,6 @@ func (d Deps) pmImportConfirm(c *gin.Context) {
 				ids["expense_ids"] = append(ids["expense_ids"].([]int64), id)
 			} else {
 				ids["external_expense_ids"] = append(ids["external_expense_ids"].([]int64), id)
-			}
-			if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, pid, domain.PmEntityExpense, id,
-				domain.PmActionCreate, pmCreated(map[string]any{"amount_cents": e.AmountCents}), note)); err != nil {
-				return err
-			}
-			if err := d.Store.PmProjects().Touch(ctx, q, pid); err != nil {
-				return err
 			}
 		}
 		// 批次：items 换成回滚所需 id，状态 confirmed
@@ -544,7 +474,136 @@ func (d Deps) pmImportConfirm(c *gin.Context) {
 	c.JSON(200, gin.H{"ok": true})
 }
 
-// pmImportRollback POST /api/admin/pm/import/batches/:batchID/rollback —— 取消新增项目 + 删新增明细。
+// ---------------------------------------------------------------------------
+// 行插入公共件（xlsx 导入与腾讯文档同步的确认共用）：插入 + 新建履历 + 项目 Touch
+// ---------------------------------------------------------------------------
+
+// pmInsertProjectRow 插入项目（raw 为导入行规范形态）并写新建履历；编号冲突转为可读错误。
+func (d Deps) pmInsertProjectRow(ctx context.Context, q repo.DBTx, a pmActor, raw map[string]any,
+	code string, ownerNames map[int64]string, note string) (int64, error) {
+	p := &domain.PmProject{
+		Code: code, Name: rowText(raw, "name"), Dept: rowText(raw, "dept"), Ptype: rowText(raw, "ptype"),
+		OwnerAdminID: int64(num(raw["owner_admin_id"])), Priority: rowText(raw, "priority"),
+		ApproveDate: rowText(raw, "approve_date"), PlanStart: rowText(raw, "plan_start"),
+		PlanEnd: rowText(raw, "plan_end"), Status: domain.PmStatus(rowText(raw, "status")),
+		Progress: int(num(raw["progress"])), BudgetCents: int64(num(raw["budget_cents"])),
+		RiskLevel: rowText(raw, "risk_level"),
+	}
+	p.Stage = optText(raw, "stage")
+	p.ActualEnd = optText(raw, "actual_end")
+	p.Risks = optText(raw, "risks")
+	p.NextAction = optText(raw, "next_action")
+	p.Remark = optText(raw, "remark")
+	if p.Status == domain.PmAccepted && p.ActualEnd == nil {
+		today := pmToday()
+		p.ActualEnd = &today
+	}
+	p.OwnerName = ownerNames[p.OwnerAdminID]
+	id, err := d.Store.PmProjects().Create(ctx, q, p)
+	if err != nil {
+		if repo.IsUniqueErr(err) {
+			return 0, fmt.Errorf("编号 %s 已存在（导入期间被他人创建），请重新预览", code)
+		}
+		return 0, err
+	}
+	if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, id, domain.PmEntityProject, id,
+		domain.PmActionCreate, pmCreated(map[string]any{"code": p.Code, "name": p.Name}), note)); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+// pmInsertMilestoneRow 插入里程碑（raw 为导入行规范形态）并写新建履历、刷新项目。
+func (d Deps) pmInsertMilestoneRow(ctx context.Context, q repo.DBTx, a pmActor, raw map[string]any,
+	projectID int64, note string) (int64, error) {
+	m := &domain.PmMilestone{
+		ProjectID: projectID, Name: rowText(raw, "name"),
+		PlanStart: rowText(raw, "plan_start"), PlanEnd: rowText(raw, "plan_end"),
+		Status: domain.PmMsStatus(rowText(raw, "status")), Progress: int(num(raw["progress"])),
+	}
+	m.ActualEnd = optText(raw, "actual_end")
+	m.Responsible = optText(raw, "responsible")
+	m.Deliverable = optText(raw, "deliverable")
+	m.DelayReason = optText(raw, "delay_reason")
+	m.Remark = optText(raw, "remark")
+	id, err := d.Store.PmMilestones().Create(ctx, q, m)
+	if err != nil {
+		return 0, err
+	}
+	if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, projectID, domain.PmEntityMilestone, id,
+		domain.PmActionCreate, pmCreated(map[string]any{"name": m.Name, "status": string(m.Status)}), note)); err != nil {
+		return 0, err
+	}
+	if err := d.Store.PmProjects().Touch(ctx, q, projectID); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+// pmInsertExpenseRow 插入费用（raw 为导入行规范形态）并写新建履历、刷新项目。
+func (d Deps) pmInsertExpenseRow(ctx context.Context, q repo.DBTx, a pmActor, raw map[string]any,
+	projectID int64, note string) (int64, error) {
+	e := &domain.PmExpense{
+		ProjectID: projectID, SpentDate: rowText(raw, "spent_date"), Category: rowText(raw, "category"),
+		AmountCents: int64(num(raw["amount_cents"])), PayMethod: rowText(raw, "pay_method"),
+		InvoiceStatus: rowText(raw, "invoice_status"), CreatedBy: a.ID,
+	}
+	e.Description = optText(raw, "description")
+	e.Vendor = optText(raw, "vendor")
+	e.VoucherNo = optText(raw, "voucher_no")
+	e.Handler = optText(raw, "handler")
+	e.Remark = optText(raw, "remark")
+	id, err := d.Store.PmExpenses().Create(ctx, q, e)
+	if err != nil {
+		return 0, err
+	}
+	if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, projectID, domain.PmEntityExpense, id,
+		domain.PmActionCreate, pmCreated(map[string]any{"amount_cents": e.AmountCents}), note)); err != nil {
+		return 0, err
+	}
+	if err := d.Store.PmProjects().Touch(ctx, q, projectID); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+// pmOwnerByName 管理员名册：显示名/用户名 → id（xlsx 导入与腾讯文档同步共用的负责人反查）。
+func (d Deps) pmOwnerByName(ctx context.Context) (map[string]int64, error) {
+	rows, err := d.Store.DB.QueryContext(ctx, `SELECT id, username, display_name FROM admins`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ownerByName := map[string]int64{}
+	for rows.Next() {
+		var id int64
+		var username string
+		var display sql.NullString
+		if err := rows.Scan(&id, &username, &display); err != nil {
+			return nil, err
+		}
+		ownerByName[username] = id
+		if display.Valid && display.String != "" {
+			ownerByName[display.String] = id
+		}
+	}
+	return ownerByName, rows.Err()
+}
+
+// pmApplyProjectStatus 项目状态与实际完成日对齐：已验收缺省落当天，其余状态清空完成日（编辑与同步共用）。
+func pmApplyProjectStatus(p *domain.PmProject) {
+	if p.Status == domain.PmAccepted {
+		if p.ActualEnd == nil {
+			today := pmToday()
+			p.ActualEnd = &today
+		}
+		return
+	}
+	p.ActualEnd = nil
+}
+
+// pmImportRollback POST /api/admin/pm/import/batches/:batchID/rollback —— 取消新增项目 + 删新增明细；
+// 同步批次额外把仍等于同步值的更新字段恢复为旧值。
 func (d Deps) pmImportRollback(c *gin.Context) {
 	if !pmIsAdmin(pmActorOf(c)) {
 		pmForbid(c, "仅项目管理员可操作导入批次")
@@ -568,6 +627,21 @@ func (d Deps) pmImportRollback(c *gin.Context) {
 	for _, pid := range intIDs(items, "project_ids") {
 		if p, err := d.Store.PmProjects().Get(ctx, pid); err == nil {
 			oldStatus[pid] = string(p.Status)
+		}
+	}
+	// 同步批次：预读被更新项目的当前值（恢复「仍等于同步值」的字段）
+	type pmSyncRestoreJob struct {
+		cur  *domain.PmProject
+		item map[string]any
+	}
+	var restores []pmSyncRestoreJob
+	for _, u := range rowsOf(items, "updates") {
+		pid := int64(num(u["project_id"]))
+		if pid <= 0 {
+			continue
+		}
+		if p, err := d.Store.PmProjects().Get(ctx, pid); err == nil {
+			restores = append(restores, pmSyncRestoreJob{cur: p, item: u})
 		}
 	}
 	err = d.Store.PmTx(ctx, func(q repo.DBTx) error {
@@ -594,6 +668,37 @@ func (d Deps) pmImportRollback(c *gin.Context) {
 				return err
 			}
 		}
+		// 同步批次：更新字段逐个恢复——仍等于同步值才恢复旧值，期间又被改过的不动
+		for _, job := range restores {
+			changes := map[string]any{}
+			next := *job.cur
+			fields, _ := job.item["fields"].([]any)
+			for _, f := range fields {
+				fr, ok := f.(map[string]any)
+				if !ok {
+					continue
+				}
+				key := rowText(fr, "key")
+				if !pmSyncRawEqual(key, pmSyncRawValue(job.cur, key), fr["synced"]) {
+					continue
+				}
+				pmSyncSetProjectField(&next, key, fr["old"])
+				changes[key] = map[string]any{"old": fr["synced"], "new": fr["old"]}
+			}
+			if len(changes) == 0 {
+				continue
+			}
+			if err := d.Store.PmProjects().Update(ctx, q, &next); err != nil {
+				return err
+			}
+			if err := d.Store.PmEvents().Create(ctx, q, pmNewEvent(a, next.ID, domain.PmEntityProject, next.ID,
+				domain.PmActionUpdate, changes, "腾讯文档同步回滚，恢复字段")); err != nil {
+				return err
+			}
+			if err := d.Store.PmProjects().Touch(ctx, q, next.ID); err != nil {
+				return err
+			}
+		}
 		if _, err := q.ExecContext(ctx,
 			`UPDATE pm_import_batches SET status='rolled_back', rolled_back_at=? WHERE batch_id=?`,
 			repo.NowText(), batchID); err != nil {
@@ -608,10 +713,10 @@ func (d Deps) pmImportRollback(c *gin.Context) {
 	c.JSON(200, gin.H{"ok": true})
 }
 
-// pmImportBatches GET /api/admin/pm/import/batches —— 批次列表（新→旧）。
+// pmImportBatches GET /api/admin/pm/import/batches —— 批次列表（新→旧；kind 区分 xlsx 导入与腾讯文档同步）。
 func (d Deps) pmImportBatches(c *gin.Context) {
 	rows, err := d.Store.DB.QueryContext(c.Request.Context(),
-		`SELECT batch_id, file_name, summary, status, actor, created_at, confirmed_at, rolled_back_at
+		`SELECT batch_id, kind, file_name, summary, status, actor, created_at, confirmed_at, rolled_back_at
 		 FROM pm_import_batches ORDER BY created_at DESC, batch_id DESC LIMIT 100`)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
@@ -620,15 +725,15 @@ func (d Deps) pmImportBatches(c *gin.Context) {
 	defer rows.Close()
 	items := []gin.H{}
 	for rows.Next() {
-		var batchID, status, actor, createdAt string
+		var batchID, kind, status, actor, createdAt string
 		var fileName, confirmedAt, rolledBackAt sql.NullString
 		var summary string
-		if err := rows.Scan(&batchID, &fileName, &summary, &status, &actor, &createdAt, &confirmedAt, &rolledBackAt); err != nil {
+		if err := rows.Scan(&batchID, &kind, &fileName, &summary, &status, &actor, &createdAt, &confirmedAt, &rolledBackAt); err != nil {
 			c.JSON(500, gin.H{"error": err.Error()})
 			return
 		}
 		items = append(items, gin.H{
-			"batch_id": batchID, "file_name": fileName.String, "summary": json.RawMessage(summary),
+			"batch_id": batchID, "kind": kind, "file_name": fileName.String, "summary": json.RawMessage(summary),
 			"status": status, "actor": actor, "created_at": createdAt,
 			"confirmed_at": confirmedAt.String, "rolled_back_at": rolledBackAt.String,
 		})
@@ -639,19 +744,21 @@ func (d Deps) pmImportBatches(c *gin.Context) {
 // pmBatch 已加载的导入批次。
 type pmBatch struct {
 	Status  string
+	Kind    string // full = xlsx 导入；tdoc_sync = 腾讯文档同步
 	Summary map[string]any
 	Items   map[string]any
 }
 
 // loadBatch 读批次（状态 + summary/items JSON）。
 func (d Deps) loadBatch(ctx context.Context, batchID string) (*pmBatch, error) {
-	var status, summary, items string
+	var status, kind, summary, items string
 	err := d.Store.DB.QueryRowContext(ctx,
-		`SELECT status, summary, items FROM pm_import_batches WHERE batch_id=?`, batchID).Scan(&status, &summary, &items)
+		`SELECT status, kind, summary, items FROM pm_import_batches WHERE batch_id=?`, batchID).
+		Scan(&status, &kind, &summary, &items)
 	if err != nil {
 		return nil, err
 	}
-	b := &pmBatch{Status: status, Summary: map[string]any{}, Items: map[string]any{}}
+	b := &pmBatch{Status: status, Kind: kind, Summary: map[string]any{}, Items: map[string]any{}}
 	_ = json.Unmarshal([]byte(summary), &b.Summary)
 	_ = json.Unmarshal([]byte(items), &b.Items)
 	return b, nil
@@ -798,20 +905,23 @@ func (dec *pmImportDecoder) project(ctx context.Context, d Deps, row pmImportRow
 	} else {
 		p["priority"] = v
 	}
-	for field, key := range map[string]string{"立项日期": "approve_date", "计划开始": "plan_start", "计划完成": "plan_end"} {
-		v := rowText(row, field)
-		if !pmValidDay(v) {
-			return nil, field + "格式应为 YYYY-MM-DD：" + v
+	for _, fk := range [...]struct{ field, key string }{
+		{"立项日期", "approve_date"}, {"计划开始", "plan_start"}, {"计划完成", "plan_end"}} {
+		v, msg := decodeDay(row, fk.field)
+		if msg != "" {
+			return nil, msg
 		}
-		p[key] = v
+		if v == "" {
+			return nil, fk.field + "格式应为 YYYY-MM-DD"
+		}
+		p[fk.key] = v
 	}
-	if rowText(row, "plan_end") < rowText(row, "plan_start") {
+	if p["plan_end"].(string) < p["plan_start"].(string) {
 		return nil, "计划完成不能早于计划开始"
 	}
-	if v := rowText(row, "实际完成日"); v != "" {
-		if !pmValidDay(v) {
-			return nil, "实际完成日格式应为 YYYY-MM-DD：" + v
-		}
+	if v, msg := decodeDay(row, "实际完成日"); msg != "" {
+		return nil, msg
+	} else if v != "" {
 		p["actual_end"] = v
 	}
 	if v, msg := dec.resolve(statusRev, rowText(row, "项目状态"), "项目状态"); msg != "" {
@@ -848,20 +958,22 @@ func (dec *pmImportDecoder) milestone(row pmImportRow) (map[string]any, string) 
 		return nil, "里程碑名称必填"
 	}
 	m := map[string]any{"name": name}
-	for field, key := range map[string]string{"计划开始": "plan_start", "计划完成": "plan_end"} {
-		v := rowText(row, field)
-		if !pmValidDay(v) {
-			return nil, field + "格式应为 YYYY-MM-DD：" + v
+	for _, fk := range [...]struct{ field, key string }{{"计划开始", "plan_start"}, {"计划完成", "plan_end"}} {
+		v, msg := decodeDay(row, fk.field)
+		if msg != "" {
+			return nil, msg
 		}
-		m[key] = v
+		if v == "" {
+			return nil, fk.field + "格式应为 YYYY-MM-DD"
+		}
+		m[fk.key] = v
 	}
-	if rowText(row, "plan_end") < rowText(row, "plan_start") {
+	if m["plan_end"].(string) < m["plan_start"].(string) {
 		return nil, "计划完成不能早于计划开始"
 	}
-	if v := rowText(row, "实际完成"); v != "" {
-		if !pmValidDay(v) {
-			return nil, "实际完成格式应为 YYYY-MM-DD：" + v
-		}
+	if v, msg := decodeDay(row, "实际完成"); msg != "" {
+		return nil, msg
+	} else if v != "" {
 		m["actual_end"] = v
 	}
 	if v, msg := dec.resolve(statusRev, rowText(row, "完成状态"), "完成状态"); msg != "" {
@@ -883,14 +995,15 @@ func (dec *pmImportDecoder) milestone(row pmImportRow) (map[string]any, string) 
 
 func (dec *pmImportDecoder) expense(row pmImportRow) (map[string]any, string) {
 	invoiceRev := fixedRev(invoiceStrings())
-	date := rowText(row, "支出日期")
-	if !pmValidDay(date) {
-		return nil, "支出日期格式应为 YYYY-MM-DD：" + date
+	date, dmsg := decodeDay(row, "支出日期")
+	if dmsg != "" {
+		return nil, dmsg
 	}
-	if v, msg := dec.resolve(dec.category, rowText(row, "费用科目"), "费用科目"); msg != "" {
+	if date == "" {
+		return nil, "支出日期格式应为 YYYY-MM-DD"
+	}
+	if _, msg := dec.resolve(dec.category, rowText(row, "费用科目"), "费用科目"); msg != "" {
 		return nil, msg
-	} else {
-		_ = v
 	}
 	amount, msg := decodeAmount(row, "金额")
 	if msg != "" {
@@ -947,27 +1060,98 @@ func invoiceStrings() map[string]string {
 	return m
 }
 
-// decodePercent 进度/完成率：支持 0~100 整数与小数（0.72=72%）。
-func decodePercent(row pmImportRow, field string) (int, string) {
-	v, ok := row[field]
-	if !ok || v == nil {
-		return 0, ""
+// decodeDay 日期字段：接受 YYYY-MM-DD、YYYY/M/D 文本与 Excel 序列号（数字或数字文本），统一为 YYYY-MM-DD。
+// 空值返回空串（是否必填由调用方决定）。
+func decodeDay(row map[string]any, field string) (string, string) {
+	switch t := row[field].(type) {
+	case nil:
+		return "", ""
+	case float64:
+		return serialDay(t, field)
+	case string:
+		s := strings.TrimSpace(t)
+		if s == "" {
+			return "", ""
+		}
+		if pmValidDay(s) {
+			return s, ""
+		}
+		if ts, err := time.Parse("2006/01/02", s); err == nil {
+			return ts.Format("2006-01-02"), ""
+		}
+		if ts, err := time.Parse("2006-1-2", s); err == nil {
+			return ts.Format("2006-01-02"), ""
+		}
+		if n, err := strconv.ParseFloat(s, 64); err == nil {
+			return serialDay(n, field)
+		}
+		return "", field + "格式应为 YYYY-MM-DD：" + s
 	}
-	n := num(v)
+	return "", field + "格式应为 YYYY-MM-DD"
+}
+
+// serialDay Excel 序列号 → YYYY-MM-DD（序列 1 = 1900-01-01，基准 1899-12-30；只认 1990~2100 年）。
+func serialDay(n float64, field string) (string, string) {
+	if n < 32874 || n > 73414 {
+		return "", field + "日期数值超出可识别范围（32874~73414）：" + strconv.FormatFloat(n, 'f', -1, 64)
+	}
+	d := time.Unix(0, 0).UTC().AddDate(0, 0, int(n)-25569)
+	return d.Format("2006-01-02"), ""
+}
+
+// percentNum 0~1 视为小数比例换算成百分数；越界报错。
+func percentNum(n float64, field string) (int, string) {
 	if n >= 0 && n <= 1 {
 		n *= 100
 	}
 	if n < 0 || n > 100 {
 		return 0, field + "应在 0~100 之间"
 	}
-	return int(n), ""
+	return int(n + 0.5), ""
 }
 
-// decodeAmount 金额（元，可小数）→ 分。
-func decodeAmount(row pmImportRow, field string) (int64, string) {
-	v, ok := row[field]
-	if !ok || v == nil || num(v) == 0 {
+// decodePercent 进度/完成率：数值或可解析为数值的文本（"72"、"72%"、"0.72"）；非数值文本报错而不是按 0。
+func decodePercent(row pmImportRow, field string) (int, string) {
+	switch t := row[field].(type) {
+	case nil:
 		return 0, ""
+	case float64:
+		return percentNum(t, field)
+	case string:
+		s := strings.TrimSpace(t)
+		if s == "" {
+			return 0, ""
+		}
+		n, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
+		if err != nil {
+			return 0, field + "应为数值，收到文本：" + s
+		}
+		return percentNum(n, field)
 	}
-	return int64(num(v)*100 + 0.5), ""
+	return 0, field + "应为数值"
+}
+
+// amountNum 元 → 分（四舍五入）。
+func amountNum(n float64) int64 { return int64(n*100 + 0.5) }
+
+// decodeAmount 金额（元，可小数）→ 分：数值或可解析文本（去掉 ¥、千分位逗号）；非数值文本报错而不是按 0。
+func decodeAmount(row pmImportRow, field string) (int64, string) {
+	switch t := row[field].(type) {
+	case nil:
+		return 0, ""
+	case float64:
+		return amountNum(t), ""
+	case string:
+		s := strings.TrimSpace(t)
+		if s == "" {
+			return 0, ""
+		}
+		s = strings.NewReplacer("¥", "", "，", "", ",", "").Replace(s)
+		n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		if err != nil {
+			return 0, field + "应为数值，收到文本：" + strings.TrimSpace(t)
+		}
+		return amountNum(n), ""
+	}
+	return 0, field + "应为数值"
 }

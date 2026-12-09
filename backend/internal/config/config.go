@@ -33,6 +33,13 @@ type Config struct {
 	ToolboxImageTimeoutSec int     // 图片同步处理超时
 	ToolboxVideoTimeoutSec int     // 视频任务超时（兜底防僵尸进程）
 	ToolboxRetentionHours  float64 // 任务目录保留时长（sweeper 依据）
+
+	// 腾讯文档开放平台（项目台账同步）：三者齐备才启用；BaseURL 验收时可指向本地假服务器。
+	TDocClientID     string
+	TDocClientSecret string
+	TDocRefreshToken string
+	TDocBaseURL      string // 缺省 https://docs.qq.com
+	TDocReadMode     string // v3（缺省）| v2：在线表格读取方式，实测后钉死
 }
 
 func envOr(key, fallback string) string {
@@ -85,5 +92,11 @@ func Load() Config {
 		ToolboxImageTimeoutSec: envInt("TOOLBOX_IMAGE_TIMEOUT_SEC", 120),
 		ToolboxVideoTimeoutSec: envInt("TOOLBOX_VIDEO_TIMEOUT_SEC", 10800),
 		ToolboxRetentionHours:  envFloat("TOOLBOX_RETENTION_HOURS", 24),
+
+		TDocClientID:     os.Getenv("TDOC_CLIENT_ID"),
+		TDocClientSecret: os.Getenv("TDOC_CLIENT_SECRET"),
+		TDocRefreshToken: os.Getenv("TDOC_REFRESH_TOKEN"),
+		TDocBaseURL:      envOr("TDOC_BASE_URL", "https://docs.qq.com"),
+		TDocReadMode:     envOr("TDOC_READ_MODE", "v3"),
 	}
 }

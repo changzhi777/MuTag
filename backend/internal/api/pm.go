@@ -388,14 +388,7 @@ func (d Deps) pmProjectUpdate(c *gin.Context) {
 		}
 		next.BudgetCents = *req.BudgetCents
 	}
-	if next.Status == domain.PmAccepted {
-		if next.ActualEnd == nil {
-			today := pmToday()
-			next.ActualEnd = &today
-		}
-	} else {
-		next.ActualEnd = nil
-	}
+	pmApplyProjectStatus(next)
 	if msg := d.pmValidateProject(ctx, next, old); msg != "" {
 		c.JSON(400, gin.H{"error": msg})
 		return

@@ -295,3 +295,116 @@ export function dictLabelMap(dicts: PmDict[] | undefined): Record<string, string
 export function fmtFieldName(field: string): string {
   return PM_FIELD[field] ?? field;
 }
+
+// ---------------------------------------------------------------------------
+// 腾讯文档同步（讨论稿 §14）：预览六类明细与确认结果
+// ---------------------------------------------------------------------------
+
+export interface PmSyncStatus {
+  enabled: boolean;
+  mode: string;
+}
+
+/** 一个可同步字段的差异（old/new 为码值或元数据；owner 的 old/new 是显示名）。 */
+export interface PmSyncFieldDiff {
+  key: string;
+  label: string;
+  old: unknown;
+  new: unknown;
+  owner_admin_id?: number;
+}
+
+export interface PmSyncUpdateProject {
+  code: string;
+  project_id: number;
+  fields: PmSyncFieldDiff[];
+}
+
+export interface PmSyncMsUpdate {
+  code: string;
+  project_id: number;
+  milestone_id: number;
+  name: string;
+  fields: PmSyncFieldDiff[];
+}
+
+export interface PmSyncMsSkipVoided {
+  code: string;
+  name: string;
+  row: number;
+  msg: string;
+}
+
+/** 新建项目行（解码后的系统值；budget_cents 单位分）。 */
+export interface PmSyncCreateProject {
+  code?: string;
+  name: string;
+  dept?: string;
+  ptype?: string;
+  priority?: string;
+  approve_date?: string;
+  plan_start?: string;
+  plan_end?: string;
+  status?: PmStatus;
+  stage?: string;
+  progress?: number;
+  budget_cents?: number;
+  risk_level?: string;
+  risks?: string;
+  next_action?: string;
+  remark?: string;
+}
+
+/** 新增里程碑 / 费用明细行（宽松形态，按需展示）。 */
+export interface PmSyncRow {
+  project_code?: string;
+  name?: string;
+  plan_start?: string;
+  plan_end?: string;
+  actual_end?: string;
+  status?: string;
+  progress?: number;
+  responsible?: string;
+  deliverable?: string;
+  spent_date?: string;
+  category?: string;
+  description?: string;
+  vendor?: string;
+  voucher_no?: string;
+  amount_cents?: number;
+  pay_method?: string;
+  invoice_status?: string;
+  handler?: string;
+  remark?: string;
+}
+
+export interface PmSyncError {
+  sheet: string;
+  row: number;
+  field?: string;
+  message: string;
+}
+
+export interface PmSyncPreview {
+  batch_id: string;
+  mode: string;
+  doc: { title: string; url: string; last_modified: string };
+  create_projects: PmSyncCreateProject[];
+  update_projects: PmSyncUpdateProject[];
+  milestones: { add: PmSyncRow[]; update: PmSyncMsUpdate[]; skip_voided: PmSyncMsSkipVoided[] };
+  expenses: { add: PmSyncRow[] };
+  errors: PmSyncError[];
+  skipped: PmSyncError[];
+  counts: Record<string, number>;
+}
+
+export interface PmSyncConfirmResult {
+  ok: boolean;
+  applied_fields: number;
+  stale_fields: number;
+  skipped_projects: number;
+  created_projects: number;
+  ms_added: number;
+  ms_updated: number;
+  exp_added: number;
+}

@@ -20,6 +20,7 @@ import (
 	"mutag/backend/internal/db"
 	"mutag/backend/internal/h5"
 	"mutag/backend/internal/repo"
+	"mutag/backend/internal/tdoc"
 	"mutag/backend/internal/toolbox"
 )
 
@@ -57,6 +58,15 @@ func main() {
 		log.Fatalf("h5 renderer: %v", err)
 	}
 
+	// 腾讯文档客户端：三项凭证齐备才启用（项目台账同步入口；缺一则入口禁用）
+	var tdocClient *tdoc.Client
+	if cfg.TDocClientID != "" && cfg.TDocClientSecret != "" && cfg.TDocRefreshToken != "" {
+		tdocClient = tdoc.New(tdoc.Config{
+			BaseURL: cfg.TDocBaseURL, ClientID: cfg.TDocClientID, ClientSecret: cfg.TDocClientSecret,
+			RefreshToken: cfg.TDocRefreshToken, Mode: tdoc.Mode(cfg.TDocReadMode),
+		})
+	}
+
 	deps := api.Deps{
 		DB:            database,
 		Store:         store,
@@ -69,7 +79,8 @@ func main() {
 		WechatSecret:  cfg.WechatSecret,
 		TokenSecret:   cfg.TokenSecret,
 		WeappJumpURL:  cfg.WeappJumpURL,
-		Toolbox:       toolbox.New(toolbox.Options{
+		TDoc:          tdocClient,
+		Toolbox: toolbox.New(toolbox.Options{
 			IOPaintBin:      cfg.ToolboxIOPaint,
 			VSRPython:       cfg.ToolboxVSRPython,
 			VSRRepo:         cfg.ToolboxVSRRepo,

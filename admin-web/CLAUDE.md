@@ -19,6 +19,8 @@
 
 ---
 
+| 2026-12-09 | — | **腾讯文档同步入口（SyncModal，讨论稿 §14.5）**：`pages/pm/SyncModal.tsx`（新 ~430 行）——粘贴链接（localStorage 记住上次）→ 只读预览（文档标题/最后修改、六类 Statistic、作废同名里程碑跳过 Alert、新建项目表、**更新项目逐字段勾选卡**「当前值 → 文档值」+ 预算行金底高亮 + 勾选时必填依据输入框缺依据禁用确认、明细 Switch（新增/更新里程碑、新增费用折叠表）、错误/跳过表、确认结果含 stale 提示）→ 确认 `{fields, budget_notes, include_details}`；台账「导入」改双入口 Dropdown（上传 xlsx / 从腾讯文档同步——`/pm/sync/status` enabled=false 时禁用并标注「未配置凭证」）；ImportPanel 批次历史加「来源」列（腾讯文档/上传 xlsx）与「内容」列（同步批次读 counts 六数）+ 同步批次回滚文案（字段恢复旧值）；types/pm.ts 增同步类型十件；字典经 props 摊平传入做码值翻译；提示全走 App.useApp()；tsc 零错 + vite build + 静态 message 闸门通过。验收基建：launch.json 增 `tdoc-fake`(:18099 假腾讯文档) 与 `mutag-sync-dev`(:8090 带 TDOC_* env) 两配置
+
 ## 模块职责
 
 资产管理员的 Web 工作台：台账 CRUD、码管理（作废/扫码统计）、码版面打印工场（批量出码图）、批量导入（xlsx + 去重预检）、表格编辑（全量网格行内改）、财务对接（四模板导入导出/回滚）、重复清洗三步流、统计。构建产物写入 `backend/internal/adminui/dist` 由 Go embed——**没有独立前端部署**，随 backend 单二进制走。

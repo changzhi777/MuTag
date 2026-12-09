@@ -6,16 +6,17 @@ import {
   App, Badge, Button, Card, DatePicker, Dropdown, Drawer, Form, Input, InputNumber, Modal, Select,
   Space, Table, Tabs, Tag, Typography
 } from "antd";
-import { DownloadOutlined, PlusOutlined, SettingOutlined, UploadOutlined } from "@ant-design/icons";
+import { DownloadOutlined, LinkOutlined, PlusOutlined, SettingOutlined, UploadOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { api, post, put } from "../../api/client";
 import { useMe } from "../../api/me";
 import { downloadPmExport } from "./io";
 import { PmBatchHistory, PmImportModal } from "./ImportPanel";
+import { PmSyncModal } from "./SyncModal";
 import dayjs from "dayjs";
 import {
   fmtMoney, fmtRate, PM_PRIORITY, PM_RISK, PM_STATUS,
-  type PmDict, type PmProject, type PmStatus
+  type PmDict, type PmProject, type PmStatus, type PmSyncStatus
 } from "../../types/pm";
 
 const PAGE_SIZE = 20;
@@ -67,6 +68,8 @@ export default function PmProjectsPage() {
   const [dictOpen, setDictOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<PmSyncStatus | null>(null);
   const [batchKey, setBatchKey] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [editing, setEditing] = useState<PmProject | null>(null);
@@ -103,6 +106,7 @@ export default function PmProjectsPage() {
     api<Record<string, PmDict[]>>("/pm/dicts").then(setDicts).catch(() => undefined);
     if (isAdmin) {
       api<{ items: typeof admins }>("/admins").then((r) => setAdmins(r.items)).catch(() => undefined);
+      api<PmSyncStatus>("/pm/sync/status").then(setSyncStatus).catch(() => undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -309,9 +313,24 @@ export default function PmProjectsPage() {
           </Button>
         </Dropdown>
         {isAdmin && (
-          <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
-            导入
-          </Button>
+          <Dropdown
+            menu={{
+              items: [
+                { key: "xlsx", icon: <UploadOutlined />, label: "上传 xlsx 文件" },
+                {
+                  key: "tdoc", icon: <LinkOutlined />,
+                  label: syncStatus?.enabled ? "从腾讯文档同步" : "从腾讯文档同步（未配置凭证）",
+                  disabled: !syncStatus?.enabled
+                }
+              ],
+              onClick: ({ key }) => {
+                if (key === "xlsx") setImportOpen(true);
+                else setSyncOpen(true);
+              }
+            }}
+          >
+            <Button icon={<UploadOutlined />}>导入</Button>
+          </Dropdown>
         )}
       </Space>
 
@@ -377,6 +396,17 @@ export default function PmProjectsPage() {
         open={importOpen}
         onClose={() => {
           setImportOpen(false);
+          setBatchKey((k) => k + 1);
+          void load();
+        }}
+      />
+
+      {/* 腾讯文档同步弹窗 */}
+      <PmSyncModal
+        open={syncOpen}
+        dicts={Object.values(dicts).flat()}
+        onClose={() => {
+          setSyncOpen(false);
           setBatchKey((k) => k + 1);
           void load();
         }}
