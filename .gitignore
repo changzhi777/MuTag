@@ -49,3 +49,4 @@ node_modules/
 deploy/tencent/screenshots/
 .gocache/
 data/toolbox/
+data/

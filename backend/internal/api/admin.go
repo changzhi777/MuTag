@@ -436,7 +436,8 @@ func (d Deps) importPrecheck(c *gin.Context) {
 }
 
 // stats GET /api/admin/stats —— 状态分布 + 总数。
-func (d Deps) stats(c *gin.Context) {	rows, err := d.Store.DB.QueryContext(c.Request.Context(),
+func (d Deps) stats(c *gin.Context) {
+	rows, err := d.Store.DB.QueryContext(c.Request.Context(),
 		`SELECT status, count(*) FROM assets GROUP BY status`)
 	if err != nil {
 		c.JSON(500, gin.H{"error": err.Error()})
@@ -582,6 +583,7 @@ func (d Deps) scanStats(c *gin.Context) {
 
 // appConfig GET /api/admin/config —— 活码对外域名等前端配置（单一事实源：服务端 BASE_URL）。
 // 码版面打印/批量生成的活码内容用它构造，避免随后台入口域名漂移。
+// office_docs：Web 办公集成开关（前端文档中心菜单依据）。
 func (d Deps) appConfig(c *gin.Context) {
-	c.JSON(200, gin.H{"base_url": d.BaseURL})
+	c.JSON(200, gin.H{"base_url": d.BaseURL, "office_docs": d.OfficeDocs, "office_wopi_origin": d.OfficeWOPIOrigin})
 }

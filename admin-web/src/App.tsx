@@ -5,9 +5,9 @@ import {
   AppstoreOutlined, ClearOutlined, DashboardOutlined, EditOutlined, HighlightOutlined, LogoutOutlined,
   MenuOutlined, MoneyCollectOutlined, PrinterOutlined, QrcodeOutlined, ScissorOutlined, SettingOutlined,
   SwapOutlined, TableOutlined, TagOutlined, TeamOutlined, ToolOutlined, UploadOutlined, UserOutlined,
-  ProjectOutlined, AccountBookOutlined, NodeIndexOutlined
+  ProjectOutlined, AccountBookOutlined, NodeIndexOutlined, FileTextOutlined
 } from "@ant-design/icons";
-import { clearToken, getToken } from "./api/client";
+import { api, clearToken, getToken } from "./api/client";
 import { useMe } from "./api/me";
 import Login from "./pages/Login";
 import SetPassword from "./pages/SetPassword";
@@ -28,6 +28,7 @@ const PmProjects = lazy(() => import("./pages/pm/Projects"));
 const PmProjectDetail = lazy(() => import("./pages/pm/ProjectDetail"));
 const PmExpenses = lazy(() => import("./pages/pm/Expenses"));
 const PmTimeline = lazy(() => import("./pages/pm/Timeline"));
+const OfficeDocs = lazy(() => import("./pages/office/DocsPage"));
 
 const PM_FALLBACK = (
   <div style={{ padding: 40, textAlign: "center" }}>
@@ -42,7 +43,7 @@ const { Sider, Content, Header } = Layout;
 // 系统组仅项目管理员可见（账号管理后端已限定管理员）。
 // 工具箱组（规划 .claude/plan/toolbox-watermark.md）：本机外接工具容器，未装工具环境呈不可用态；
 // 图标：@ant-design/icons v6 无 ToolboxOutlined（风险 7.14 实锤）→ fallback 剪刀。
-function menuItemsFor(role: string) {
+function menuItemsFor(role: string, officeDocs = false) {
   const base = [
     { key: "dashboard", icon: <DashboardOutlined />, label: "工作台" },
     {
@@ -51,7 +52,8 @@ function menuItemsFor(role: string) {
         { key: "pm/dashboard", icon: <DashboardOutlined />, label: "项目看板" },
         { key: "pm/projects", icon: <TableOutlined />, label: "项目台账" },
         { key: "pm/expenses", icon: <AccountBookOutlined />, label: "费用明细" },
-        { key: "pm/timeline", icon: <NodeIndexOutlined />, label: "里程碑甘特" }
+        { key: "pm/timeline", icon: <NodeIndexOutlined />, label: "里程碑甘特" },
+        ...(officeDocs ? [{ key: "office/docs", icon: <FileTextOutlined />, label: "文档中心" }] : [])
       ]
     },
     {
@@ -104,6 +106,7 @@ function pageTitleOf(pathname: string): string {
   const key = leafKeyOf(pathname);
   if (key === "dashboard") return "工作台";
   if (key.startsWith("pm/projects/")) return "项目详情";
+  if (key === "office/docs") return "文档中心";
   for (const grp of menuItemsFor("admin")) {
     const leaf = grp.children?.find((c) => c.key === key);
     if (leaf) return leaf.label;
@@ -117,8 +120,12 @@ function Shell() {
   const screens = Grid.useBreakpoint();
   const me = useMe();
   const [collapsed, setCollapsed] = useState(false);
+  const [officeDocs, setOfficeDocs] = useState(false);
   const selected = [leafKeyOf(loc.pathname)];
-  const menuItems = menuItemsFor(me.pm_role);
+  const menuItems = menuItemsFor(me.pm_role, officeDocs);
+  useEffect(() => {
+    api<{ office_docs: boolean }>("/config").then((r) => setOfficeDocs(!!r.office_docs)).catch(() => undefined);
+  }, []);
   const adminName = me.display_name || "管理员";
 
   return (
@@ -213,6 +220,8 @@ export default function App() {
         <Route path="/pm/projects/:id" element={<Suspense fallback={PM_FALLBACK}><PmProjectDetail /></Suspense>} />
         <Route path="/pm/expenses" element={<Suspense fallback={PM_FALLBACK}><PmExpenses /></Suspense>} />
         <Route path="/pm/timeline" element={<Suspense fallback={PM_FALLBACK}><PmTimeline /></Suspense>} />
+        {/* Web 办公集成（Collabora）：后端 config.office_docs 开关控制菜单与本路由 */}
+        <Route path="/office/docs" element={<Suspense fallback={PM_FALLBACK}><OfficeDocs /></Suspense>} />
         <Route path="/codes" element={<Codes />} />
         <Route path="/print" element={<PrintPage />} />
         <Route path="/import" element={<ImportPage />} />

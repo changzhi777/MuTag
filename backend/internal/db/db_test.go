@@ -22,8 +22,8 @@ func TestSelectUpMigrationsByDialect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(sqliteUps) != 10 || len(pgUps) != 10 {
-		t.Fatalf("各方言应各 10 个迁移: sqlite=%d pg=%d", len(sqliteUps), len(pgUps))
+	if len(sqliteUps) != 11 || len(pgUps) != 11 {
+		t.Fatalf("各方言应各 11 个迁移: sqlite=%d pg=%d", len(sqliteUps), len(pgUps))
 	}
 	for _, n := range pgUps {
 		if !strings.Contains(n, ".pg.") {

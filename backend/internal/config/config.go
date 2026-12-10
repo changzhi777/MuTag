@@ -40,6 +40,11 @@ type Config struct {
 	TDocRefreshToken string
 	TDocBaseURL      string // 缺省 https://docs.qq.com
 	TDocReadMode     string // v3（缺省）| v2：在线表格读取方式，实测后钉死
+
+	// Web 办公集成（Collabora WOPI 文档中心）：OFFICE_DOCS=1 才启用（文档库仅 106 承载）。
+	OfficeDocs       bool   // env OFFICE_DOCS=1
+	OfficeDir        string // 文档落盘目录
+	OfficeWOPIOrigin string // Collabora 对外地址（拼 WOPISrc）
 }
 
 func envOr(key, fallback string) string {
@@ -98,5 +103,9 @@ func Load() Config {
 		TDocRefreshToken: os.Getenv("TDOC_REFRESH_TOKEN"),
 		TDocBaseURL:      envOr("TDOC_BASE_URL", "https://docs.qq.com"),
 		TDocReadMode:     envOr("TDOC_READ_MODE", "v3"),
+
+		OfficeDocs:       os.Getenv("OFFICE_DOCS") == "1",
+		OfficeDir:        envOr("OFFICE_DOCS_DIR", "data/docs"),
+		OfficeWOPIOrigin: envOr("OFFICE_WOPI_ORIGIN", ""),
 	}
 }
